@@ -25,11 +25,17 @@ jobs:
           workspaces: winpaste/src-tauri
       - run: npm ci
         working-directory: winpaste
+      # GitHub refuse un secret vide : un simple espace tient lieu de « pas de mot de passe ».
+      - name: Prepare signing password
+        shell: pwsh
+        env:
+          SIGNING_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          "TAURI_SIGNING_PRIVATE_KEY_PASSWORD=$("$env:SIGNING_PASSWORD".Trim())" | Out-File -Append -Encoding utf8NoBOM $env:GITHUB_ENV
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           projectPath: winpaste
           tagName: ${{ github.ref_name }}
