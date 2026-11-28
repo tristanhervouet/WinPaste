@@ -65,6 +65,8 @@ struct SItem {
     deleted: bool,
     #[serde(default)]
     html: String,
+    #[serde(default)]
+    title: String,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -75,6 +77,9 @@ struct SFolder {
     created_at: i64,
     updated_at: i64,
     deleted: bool,
+    /// Sous-dossier : identifiant du dossier parent (anciens instantanés : absent).
+    #[serde(default)]
+    parent_id: Option<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -208,7 +213,7 @@ fn build_snapshot(state: &AppState, device: &str) -> Result<Snapshot, String> {
     let conn = state.db.lock().unwrap();
     let mut stmt = conn
         .prepare(
-            "SELECT id,kind,text,meta,hash,source,folder_id,pinned,created_at,updated_at,deleted,html
+            "SELECT id,kind,text,meta,hash,source,folder_id,pinned,created_at,updated_at,deleted,html,title
              FROM items WHERE kind!='files' ORDER BY id",
         )
         .map_err(|e| e.to_string())?;
@@ -227,13 +232,14 @@ fn build_snapshot(state: &AppState, device: &str) -> Result<Snapshot, String> {
                 updated_at: r.get(9)?,
                 deleted: r.get::<_, i64>(10)? != 0,
                 html: r.get(11)?,
+                title: r.get(12)?,
             })
         })
         .map_err(|e| e.to_string())?
         .collect::<Result<Vec<_>, _>>()
         .map_err(|e| e.to_string())?;
     let mut stmt = conn
-        .prepare("SELECT id,name,color,created_at,updated_at,deleted FROM folders ORDER BY id")
+        .prepare("SELECT id,name,color,created_at,updated_at,deleted,parent_id FROM folders ORDER BY id")
         .map_err(|e| e.to_string())?;
     let folders = stmt
         .query_map([], |r| {
@@ -244,12 +250,13 @@ fn build_snapshot(state: &AppState, device: &str) -> Result<Snapshot, String> {
                 created_at: r.get(3)?,
                 updated_at: r.get(4)?,
                 deleted: r.get::<_, i64>(5)? != 0,
+                parent_id: r.get(6)?,
             })
         })
         .map_err(|e| e.to_string())?
         .collect::<Result<Vec<_>, _>>()
         .map_err(|e| e.to_string())?;
-    Ok(Snapshot { v: 1, device: device.to_string(), items, folders, settings: Some(settings) })
+    Ok(Snapshot { v: 2, device: device.to_string(), items, folders, settings: Some(settings) })
 }
 
 fn image_path(state: &AppState, hash: &str) -> PathBuf {
@@ -334,6 +341,9 @@ fn sync_cycle(state: &AppState, key: &[u8; 32]) -> Result<(usize, bool), String>
         let mut conn = state.db.lock().unwrap();
         let tx = conn.transaction().map_err(|e| e.to_string())?;
         for r in &remotes {
+            // Les versions < 2 ignorent les titres et les sous-dossiers : leur silence sur ces
+            // champs ne doit pas les effacer ici.
+            let modern = r.v >= 2;
             for f in &r.folders {
                 let local: Option<i64> = tx
                     .query_row("SELECT updated_at FROM folders WHERE id=?1", params![f.id], |x| x.get(0))
@@ -341,16 +351,17 @@ fn sync_cycle(state: &AppState, key: &[u8; 32]) -> Result<(usize, bool), String>
                 match local {
                     None => {
                         tx.execute(
-                            "INSERT INTO folders(id,name,color,created_at,updated_at,deleted) VALUES(?1,?2,?3,?4,?5,?6)",
-                            params![f.id, f.name, f.color, f.created_at, f.updated_at, f.deleted as i64],
+                            "INSERT INTO folders(id,name,color,created_at,updated_at,deleted,parent_id) VALUES(?1,?2,?3,?4,?5,?6,?7)",
+                            params![f.id, f.name, f.color, f.created_at, f.updated_at, f.deleted as i64, f.parent_id],
                         )
                         .map_err(|e| e.to_string())?;
                         changed = true;
                     }
                     Some(t) if f.updated_at > t => {
                         tx.execute(
-                            "UPDATE folders SET name=?2,color=?3,created_at=?4,updated_at=?5,deleted=?6 WHERE id=?1",
-                            params![f.id, f.name, f.color, f.created_at, f.updated_at, f.deleted as i64],
+                            "UPDATE folders SET name=?2,color=?3,created_at=?4,updated_at=?5,deleted=?6,
+                                parent_id=CASE WHEN ?8 THEN ?7 ELSE parent_id END WHERE id=?1",
+                            params![f.id, f.name, f.color, f.created_at, f.updated_at, f.deleted as i64, f.parent_id, modern],
                         )
                         .map_err(|e| e.to_string())?;
                         changed = true;
@@ -386,11 +397,11 @@ fn sync_cycle(state: &AppState, key: &[u8; 32]) -> Result<(usize, bool), String>
                             }
                         }
                         tx.execute(
-                            "INSERT INTO items(id,kind,text,preview,meta,hash,source,folder_id,pinned,created_at,updated_at,deleted,html)
-                             VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13)",
+                            "INSERT INTO items(id,kind,text,preview,meta,hash,source,folder_id,pinned,created_at,updated_at,deleted,html,title)
+                             VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)",
                             params![
                                 it.id, it.kind, it.text, preview, it.meta, it.hash, it.source,
-                                it.folder_id, it.pinned as i64, it.created_at, it.updated_at, it.deleted as i64, it.html
+                                it.folder_id, it.pinned as i64, it.created_at, it.updated_at, it.deleted as i64, it.html, it.title
                             ],
                         )
                         .map_err(|e| e.to_string())?;
@@ -399,10 +410,11 @@ fn sync_cycle(state: &AppState, key: &[u8; 32]) -> Result<(usize, bool), String>
                     Some(t) if it.updated_at > t => {
                         tx.execute(
                             "UPDATE items SET kind=?2,text=?3,preview=?4,meta=?5,hash=?6,source=?7,folder_id=?8,
-                                              pinned=?9,created_at=?10,updated_at=?11,deleted=?12,html=?13 WHERE id=?1",
+                                              pinned=?9,created_at=?10,updated_at=?11,deleted=?12,html=?13,
+                                              title=CASE WHEN ?15 THEN ?14 ELSE title END WHERE id=?1",
                             params![
                                 it.id, it.kind, it.text, preview, it.meta, it.hash, it.source,
-                                it.folder_id, it.pinned as i64, it.created_at, it.updated_at, it.deleted as i64, it.html
+                                it.folder_id, it.pinned as i64, it.created_at, it.updated_at, it.deleted as i64, it.html, it.title, modern
                             ],
                         )
                         .map_err(|e| e.to_string())?;
@@ -765,6 +777,104 @@ mod tests {
         sync_cycle(&b, &kb).unwrap();
         let html: String = b.db.lock().unwrap().query_row("SELECT html FROM items", [], |r| r.get(0)).unwrap();
         assert_eq!(html, "<b>Bonjour</b>");
+    }
+
+    #[test]
+    fn old_version_peer_does_not_erase_titles_or_subfolders() {
+        let shared = std::env::temp_dir().join(format!("winpaste-shared-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&shared).unwrap();
+        let (a, ka) = device(&shared);
+        add(&a, "text", "contenu", "h-old");
+        {
+            let c = a.db.lock().unwrap();
+            c.execute("UPDATE items SET title='Mon titre'", []).unwrap();
+            c.execute("INSERT INTO folders(id,name,color,created_at,updated_at) VALUES('p','Parent','#112233',1,1)", []).unwrap();
+            c.execute("INSERT INTO folders(id,name,color,created_at,updated_at,parent_id) VALUES('c','Enfant','',2,2,'p')", []).unwrap();
+        }
+        sync_cycle(&a, &ka).unwrap();
+        // Un autre PC en version 1 modifie l'élément et le dossier (plus récent), sans connaître titres ni parents.
+        let own = fs::read_dir(shared.join(FOLDER).join("devices")).unwrap().flatten().next().unwrap().path();
+        let mut v: serde_json::Value = serde_json::from_slice(&decrypt(&ka, &fs::read(&own).unwrap()).unwrap()).unwrap();
+        v["v"] = 1.into();
+        v["device"] = "ancien-pc".into();
+        v.as_object_mut().unwrap().remove("settings");
+        let future = db::now_ms() + 100_000;
+        for it in v["items"].as_array_mut().unwrap() {
+            it.as_object_mut().unwrap().remove("title");
+            it["pinned"] = true.into();
+            it["updated_at"] = future.into();
+        }
+        for f in v["folders"].as_array_mut().unwrap() {
+            f.as_object_mut().unwrap().remove("parent_id");
+            f["name"] = format!("{}!", f["name"].as_str().unwrap()).into();
+            f["updated_at"] = future.into();
+        }
+        let old = shared.join(FOLDER).join("devices").join("ancien-pc.wps");
+        fs::write(&old, encrypt(&ka, &serde_json::to_vec(&v).unwrap()).unwrap()).unwrap();
+        sync_cycle(&a, &ka).unwrap();
+        let c = a.db.lock().unwrap();
+        let (title, pinned): (String, i64) = c.query_row("SELECT title,pinned FROM items", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+        assert_eq!(title, "Mon titre", "le titre doit survivre à une version ancienne");
+        assert_eq!(pinned, 1, "les autres modifications sont bien reprises");
+        let (name, parent): (String, Option<String>) =
+            c.query_row("SELECT name,parent_id FROM folders WHERE id='c'", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+        assert_eq!(name, "Enfant!");
+        assert_eq!(parent.as_deref(), Some("p"), "le sous-dossier doit rester sous son parent");
+    }
+
+    #[test]
+    fn titles_are_synced() {
+        let shared = std::env::temp_dir().join(format!("winpaste-shared-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&shared).unwrap();
+        let (a, ka) = device(&shared);
+        let (b, kb) = device(&shared);
+        add(&a, "text", "contenu", "h-t");
+        a.db.lock().unwrap().execute("UPDATE items SET title='Mon titre'", []).unwrap();
+        sync_cycle(&a, &ka).unwrap();
+        sync_cycle(&b, &kb).unwrap();
+        let t: String = b.db.lock().unwrap().query_row("SELECT title FROM items", [], |r| r.get(0)).unwrap();
+        assert_eq!(t, "Mon titre");
+        // Le titre est aussi trouvé par la recherche.
+        let found = db::list_items(&b.db.lock().unwrap(), "titre", "history", 10).unwrap();
+        assert_eq!(found.len(), 1);
+        assert_eq!(found[0].title, "Mon titre");
+        assert!(db::list_items(&b.db.lock().unwrap(), "absent", "history", 10).unwrap().is_empty());
+    }
+
+    #[test]
+    fn folder_tree_is_synced() {
+        let shared = std::env::temp_dir().join(format!("winpaste-shared-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&shared).unwrap();
+        let (a, ka) = device(&shared);
+        let (b, kb) = device(&shared);
+        {
+            let c = a.db.lock().unwrap();
+            c.execute("INSERT INTO folders(id,name,color,created_at,updated_at) VALUES('p','Parent','#112233',1,1)", []).unwrap();
+            c.execute("INSERT INTO folders(id,name,color,created_at,updated_at,parent_id) VALUES('c','Enfant','',2,2,'p')", []).unwrap();
+        }
+        sync_cycle(&a, &ka).unwrap();
+        sync_cycle(&b, &kb).unwrap();
+        let ov = db::overview(&b.db.lock().unwrap()).unwrap();
+        assert_eq!(ov.folders.len(), 2);
+        assert_eq!(ov.folders[0].id, "p");
+        assert_eq!(ov.folders[1].parent_id.as_deref(), Some("p"));
+        assert_eq!(ov.folders[1].color, "#112233");
+        assert!(ov.folders[1].inherits);
+
+        // Le parent change de couleur : l'enfant qui hérite suit, sur les deux PC.
+        std::thread::sleep(Duration::from_millis(5));
+        a.db.lock().unwrap().execute("UPDATE folders SET color='#AABBCC', updated_at=?1 WHERE id='p'", params![db::now_ms()]).unwrap();
+        sync_cycle(&a, &ka).unwrap();
+        sync_cycle(&b, &kb).unwrap();
+        let ov = db::overview(&b.db.lock().unwrap()).unwrap();
+        assert_eq!(ov.folders[1].color, "#AABBCC");
+
+        // Parent supprimé sur A : l'enfant disparaît aussi chez B (supprimé en même temps).
+        std::thread::sleep(Duration::from_millis(5));
+        a.db.lock().unwrap().execute("UPDATE folders SET deleted=1, updated_at=?1", params![db::now_ms()]).unwrap();
+        sync_cycle(&a, &ka).unwrap();
+        sync_cycle(&b, &kb).unwrap();
+        assert!(db::overview(&b.db.lock().unwrap()).unwrap().folders.is_empty());
     }
 
     #[test]

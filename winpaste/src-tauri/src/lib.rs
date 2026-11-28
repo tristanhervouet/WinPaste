@@ -4,7 +4,7 @@ mod i18n;
 mod settings;
 mod sync;
 
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 use settings::Settings;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicIsize, AtomicU32, Ordering};
@@ -131,15 +131,80 @@ fn get_item_html(state: St, id: String) -> Result<String, String> {
 
 /// Enregistre le texte brut et, s'il y en a une, la version enrichie.
 #[tauri::command]
-fn update_item(state: St, id: String, text: String, html: String) -> Result<(), String> {
+fn update_item(state: St, id: String, text: String, html: String, title: String) -> Result<(), String> {
+    let title = clean_title(&title);
     let hash = db::content_hash(&text, &html);
     let preview: String = text.chars().take(600).collect();
     let meta = text.chars().count().to_string();
     let conn = state.db.lock().unwrap();
     conn.execute(
-        "UPDATE items SET text=?1, html=?2, preview=?3, meta=?4, hash=?5, updated_at=?6
-         WHERE id=?7 AND kind IN ('text','link')",
-        params![text, html, preview, meta, hash, db::now_ms(), id],
+        "UPDATE items SET text=?1, html=?2, preview=?3, meta=?4, hash=?5, title=?6, updated_at=?7
+         WHERE id=?8 AND kind IN ('text','link')",
+        params![text, html, preview, meta, hash, title, db::now_ms(), id],
+    )
+    .map_err(err)?;
+    Ok(())
+}
+
+fn clean_title(t: &str) -> String {
+    t.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(200).collect()
+}
+
+/// Donne (ou retire, si vide) un titre à n'importe quel élément : texte, lien, image ou fichiers.
+#[tauri::command]
+fn set_item_title(state: St, id: String, title: String) -> Result<(), String> {
+    let conn = state.db.lock().unwrap();
+    conn.execute(
+        "UPDATE items SET title=?1, updated_at=?2 WHERE id=?3",
+        params![clean_title(&title), db::now_ms(), id],
+    )
+    .map_err(err)?;
+    Ok(())
+}
+
+/// Ajoute à la main un élément (texte, éventuellement enrichi), directement dans un dossier.
+#[tauri::command]
+fn add_item(
+    state: St,
+    text: String,
+    html: String,
+    title: String,
+    folder_id: Option<String>,
+) -> Result<(), String> {
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return Err("E:item_empty".into());
+    }
+    let conn = state.db.lock().unwrap();
+    if let Some(f) = &folder_id {
+        let exists: bool = conn
+            .query_row("SELECT 1 FROM folders WHERE id=?1 AND deleted=0", params![f], |_| Ok(true))
+            .optional()
+            .map_err(err)?
+            .unwrap_or(false);
+        if !exists {
+            return Err("E:folder_invalid".into());
+        }
+    }
+    let kind = if (trimmed.starts_with("http://") || trimmed.starts_with("https://"))
+        && !trimmed.contains(char::is_whitespace)
+    {
+        "link"
+    } else {
+        "text"
+    };
+    let html = if kind == "link" { String::new() } else { html };
+    let hash = db::content_hash(&text, &html);
+    let preview: String = text.chars().take(600).collect();
+    let meta = text.chars().count().to_string();
+    let now = db::now_ms();
+    conn.execute(
+        "INSERT INTO items(id,kind,text,preview,meta,hash,source,folder_id,created_at,updated_at,html,title)
+         VALUES(?1,?2,?3,?4,?5,?6,'',?7,?8,?8,?9,?10)",
+        params![
+            uuid::Uuid::new_v4().to_string(), kind, text, preview, meta, hash, folder_id, now, html,
+            clean_title(&title)
+        ],
     )
     .map_err(err)?;
     Ok(())
@@ -157,12 +222,84 @@ fn move_item(state: St, id: String, folder_id: Option<String>) -> Result<(), Str
 }
 
 #[tauri::command]
-fn create_folder(state: St, name: String, color: String) -> Result<(), String> {
+fn create_folder(state: St, name: String, color: String, parent_id: Option<String>) -> Result<(), String> {
     let conn = state.db.lock().unwrap();
     let now = db::now_ms();
+    // Un sous-dossier reprend la couleur de son parent (couleur vide = héritée).
+    let color = match &parent_id {
+        Some(p) => {
+            check_parent(&conn, p, None)?;
+            String::new()
+        }
+        None => color,
+    };
     conn.execute(
-        "INSERT INTO folders(id,name,color,created_at,updated_at) VALUES(?1,?2,?3,?4,?4)",
-        params![uuid::Uuid::new_v4().to_string(), name.trim(), color, now],
+        "INSERT INTO folders(id,name,color,created_at,updated_at,parent_id) VALUES(?1,?2,?3,?4,?4,?5)",
+        params![uuid::Uuid::new_v4().to_string(), name.trim(), color, now, parent_id],
+    )
+    .map_err(err)?;
+    Ok(())
+}
+
+/// Le parent doit être un dossier de premier niveau ; un dossier qui a des sous-dossiers
+/// ne peut pas devenir lui-même un sous-dossier.
+fn check_parent(conn: &Connection, parent: &str, child: Option<&str>) -> Result<(), String> {
+    if child == Some(parent) {
+        return Err("E:folder_invalid".into());
+    }
+    let p: Option<Option<String>> = conn
+        .query_row("SELECT parent_id FROM folders WHERE id=?1 AND deleted=0", params![parent], |r| r.get(0))
+        .optional()
+        .map_err(err)?;
+    match p {
+        None => return Err("E:folder_invalid".into()),
+        Some(Some(_)) => return Err("E:folder_depth".into()),
+        Some(None) => {}
+    }
+    if let Some(c) = child {
+        let has_kids: bool = conn
+            .query_row("SELECT 1 FROM folders WHERE parent_id=?1 AND deleted=0 LIMIT 1", params![c], |_| Ok(true))
+            .optional()
+            .map_err(err)?
+            .unwrap_or(false);
+        if has_kids {
+            return Err("E:folder_depth".into());
+        }
+    }
+    Ok(())
+}
+
+/// Place un dossier sous un autre (un seul niveau), ou le remet au premier niveau.
+#[tauri::command]
+fn move_folder(state: St, id: String, parent_id: Option<String>) -> Result<(), String> {
+    let conn = state.db.lock().unwrap();
+    let now = db::now_ms();
+    let current: Option<(String, Option<String>)> = conn
+        .query_row("SELECT color,parent_id FROM folders WHERE id=?1 AND deleted=0", params![id], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })
+        .optional()
+        .map_err(err)?;
+    let Some((color, old_parent)) = current else { return Err("E:folder_invalid".into()) };
+    let color = match &parent_id {
+        Some(p) => {
+            check_parent(&conn, p, Some(&id))?;
+            color
+        }
+        None if color.is_empty() => {
+            // Le dossier garde la couleur qu'il héritait jusque-là.
+            old_parent
+                .and_then(|p| {
+                    conn.query_row("SELECT color FROM folders WHERE id=?1", params![p], |r| r.get::<_, String>(0)).ok()
+                })
+                .filter(|c| !c.is_empty())
+                .unwrap_or_else(|| db::DEFAULT_FOLDER_COLOR.to_string())
+        }
+        None => color,
+    };
+    conn.execute(
+        "UPDATE folders SET parent_id=?1, color=?2, updated_at=?3 WHERE id=?4",
+        params![parent_id, color, now, id],
     )
     .map_err(err)?;
     Ok(())
@@ -182,13 +319,21 @@ fn rename_folder(state: St, id: String, name: String) -> Result<(), String> {
 #[tauri::command]
 fn set_folder_color(state: St, id: String, color: String) -> Result<(), String> {
     // N'accepte que #RRGGBB : la couleur est ensuite utilisée dans des styles de l'interface.
+    // Une couleur vide (reprendre celle du parent) n'est permise que pour un sous-dossier.
     let valid = color.len() == 7
         && color.starts_with('#')
         && color[1..].chars().all(|c| c.is_ascii_hexdigit());
-    if !valid {
+    let conn = state.db.lock().unwrap();
+    if color.is_empty() {
+        let is_sub: bool = conn
+            .query_row("SELECT parent_id IS NOT NULL FROM folders WHERE id=?1", params![id], |r| r.get(0))
+            .map_err(err)?;
+        if !is_sub {
+            return Err("E:color_invalid".into());
+        }
+    } else if !valid {
         return Err("E:color_invalid".into());
     }
-    let conn = state.db.lock().unwrap();
     conn.execute(
         "UPDATE folders SET color=?1, updated_at=?2 WHERE id=?3",
         params![color, db::now_ms(), id],
@@ -201,9 +346,11 @@ fn set_folder_color(state: St, id: String, color: String) -> Result<(), String> 
 fn delete_folder(state: St, id: String) -> Result<(), String> {
     let conn = state.db.lock().unwrap();
     let now = db::now_ms();
-    conn.execute("UPDATE items SET folder_id=NULL, updated_at=?1 WHERE folder_id=?2", params![now, id])
+    // Le dossier et ses sous-dossiers disparaissent ; leurs éléments retournent dans l'historique.
+    let ids = "(SELECT id FROM folders WHERE id=?2 OR parent_id=?2)";
+    conn.execute(&format!("UPDATE items SET folder_id=NULL, updated_at=?1 WHERE folder_id IN {ids}"), params![now, id])
         .map_err(err)?;
-    conn.execute("UPDATE folders SET deleted=1, updated_at=?1 WHERE id=?2", params![now, id])
+    conn.execute(&format!("UPDATE folders SET deleted=1, updated_at=?1 WHERE id IN {ids}"), params![now, id])
         .map_err(err)?;
     Ok(())
 }
@@ -624,7 +771,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             list_items, overview, paste_item, toggle_pin, delete_item, get_item_html,
-            update_item, move_item, create_folder, rename_folder, set_folder_color, delete_folder,
+            update_item, set_item_title, add_item, move_item, create_folder, move_folder, rename_folder, set_folder_color, delete_folder,
             clear_history, set_paused, is_paused, hide_window, get_settings, set_settings,
             set_capturing, set_hold_open, set_window_mode, ack_interaction, minimize_window,
             sync::sync_status, sync::sync_enable, sync::sync_disable, sync::sync_now,

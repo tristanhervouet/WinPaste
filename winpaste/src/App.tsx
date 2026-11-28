@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke, convertFileSrc } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import Settings, { Prefs, DEFAULT_PREFS } from "./Settings";
@@ -17,8 +17,16 @@ type Item = {
   pinned: boolean;
   created_at: number;
   has_html: boolean;
+  title: string;
 };
-type Folder = { id: string; name: string; color: string; count: number };
+type Folder = {
+  id: string;
+  name: string;
+  color: string;
+  count: number;
+  parent_id: string | null;
+  inherits: boolean;
+};
 type Overview = { history: number; pinned: number; folders: Folder[] };
 type Scope = "history" | "pinned" | `folder:${string}`;
 type SettingsView = { settings: Prefs; images_dir: string; language: string };
@@ -54,6 +62,17 @@ function icon(it: Item): string {
   return looksLikeCode(it.text) ? "{ }" : "Aa";
 }
 
+const SIDE_MIN = 140;
+const SIDE_MAX = 360;
+const SIDE_DEFAULT = 188;
+const SIDE_KEY = "winpaste.sidebar";
+const clampSide = (w: number) =>
+  Math.round(Math.max(SIDE_MIN, Math.min(w, SIDE_MAX, Math.max(SIDE_MIN, window.innerWidth * 0.5))));
+const savedSide = () => {
+  const n = Number(localStorage.getItem(SIDE_KEY));
+  return n ? clampSide(n) : SIDE_DEFAULT;
+};
+
 export default function App() {
   const [prefs, setPrefs] = useState<Prefs>(DEFAULT_PREFS);
   const [lang, setLang] = useState("en");
@@ -68,8 +87,18 @@ export default function App() {
   const [syncOn, setSyncOn] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [editing, setEditing] = useState<Item | null>(null);
+  const [adding, setAdding] = useState(false);
+  // Détail d'une image ou d'une liste de fichiers (pas de texte à modifier : seulement le titre).
+  const [viewing, setViewing] = useState<Item | null>(null);
+  const [viewTitle, setViewTitle] = useState("");
+  const clickTimer = useRef<number | undefined>(undefined);
   const [picking, setPicking] = useState<Item | null>(null);
   const [newFolder, setNewFolder] = useState<string | null>(null);
+  // Dossier parent du sous-dossier en cours de création (null : dossier de premier niveau).
+  const [newFolderParent, setNewFolderParent] = useState<string | null>(null);
+  const [moving, setMoving] = useState<Folder | null>(null);
+  const [sideW, setSideW] = useState(savedSide);
+  const sideDrag = useRef<{ x: number; w: number } | null>(null);
   const [renaming, setRenaming] = useState<{ id: string; value: string } | null>(null);
   const [menu, setMenu] = useState<Menu | null>(null);
   const [hex, setHex] = useState("");
@@ -122,6 +151,12 @@ export default function App() {
     if (prefs.appearance === "auto") root.removeAttribute("data-theme");
     else root.setAttribute("data-theme", prefs.appearance);
   }, [prefs.appearance]);
+
+  useEffect(() => {
+    if (scope.startsWith("folder:") && !ov.folders.some((f) => `folder:${f.id}` === scope)) {
+      setScope("history");
+    }
+  }, [ov.folders, scope]);
 
   const refresh = useCallback(async () => {
     const [list, o] = await Promise.all([
@@ -207,6 +242,26 @@ export default function App() {
 
   const canEdit = (it?: Item) => !!it && (it.kind === "text" || it.kind === "link");
 
+  // Texte, lien : éditeur complet. Image, fichiers : détail avec titre modifiable.
+  const openItem = (it: Item) => {
+    if (canEdit(it)) setEditing(it);
+    else {
+      setViewTitle(it.title);
+      setViewing(it);
+    }
+  };
+
+  // Un clic colle l'élément ; un double-clic l'ouvre. Le collage attend donc un instant
+  // pour savoir si un second clic suit.
+  const clickItem = (e: React.MouseEvent, it: Item) => {
+    window.clearTimeout(clickTimer.current);
+    if (e.detail > 1) {
+      openItem(it);
+      return;
+    }
+    clickTimer.current = window.setTimeout(() => paste(it), 220);
+  };
+
   const openSettings = async () => {
     // L'écran s'ouvre d'abord ; le redimensionnement de la fenêtre ne doit pas pouvoir le bloquer.
     setSettingsOpen(true);
@@ -218,7 +273,7 @@ export default function App() {
   };
 
   const onKey = (e: React.KeyboardEvent) => {
-    if (settingsOpen || editing) return;
+    if (settingsOpen || editing || adding || viewing) return;
     if (menu) {
       if (e.key === "Escape") setMenu(null);
       return;
@@ -254,7 +309,7 @@ export default function App() {
       if (current) setPicking(current);
     } else if (e.ctrlKey && e.key.toLowerCase() === "e") {
       e.preventDefault();
-      if (canEdit(current)) setEditing(current);
+      if (current) openItem(current);
     } else if (e.ctrlKey && e.key.toLowerCase() === "p") {
       e.preventDefault();
       if (current) act(() => invoke("toggle_pin", { id: current.id }));
@@ -266,10 +321,14 @@ export default function App() {
 
   const submitFolder = async () => {
     const name = (newFolder ?? "").trim();
+    const parentId = newFolderParent;
     setNewFolder(null);
+    setNewFolderParent(null);
     if (!name) return;
-    const color = PALETTE[ov.folders.length % PALETTE.length];
-    await act(() => invoke("create_folder", { name, color }));
+    // Un sous-dossier reprend la couleur de son parent ; le Rust ignore la couleur dans ce cas.
+    const topLevel = ov.folders.filter((f) => !f.parent_id).length;
+    const color = PALETTE[topLevel % PALETTE.length];
+    await act(() => invoke("create_folder", { name, color, parentId }));
   };
 
   const submitRename = async () => {
@@ -287,6 +346,10 @@ export default function App() {
 
   const activeFolder = ov.folders.find((f) => `folder:${f.id}` === scope);
   const folderOf = (it: Item) => ov.folders.find((f) => f.id === it.folder_id);
+  const folderLabel = (f: Folder) => {
+    const parent = f.parent_id ? ov.folders.find((p) => p.id === f.parent_id) : undefined;
+    return parent ? `${parent.name} › ${f.name}` : f.name;
+  };
   const imageSrc = (it: Item) =>
     imagesDir ? convertFileSrc(`${imagesDir}\\${it.hash}.png`) : it.preview;
 
@@ -383,7 +446,7 @@ export default function App() {
     return variant === "nav" ? (
       <button
         key={f.id}
-        className={`nav ${on ? "on" : ""}`}
+        className={`nav ${on ? "on" : ""} ${f.parent_id ? "sub" : ""}`}
         onClick={() => setScope(`folder:${f.id}`)}
         onContextMenu={(e) => openFolderMenu(e, f)}
       >
@@ -396,7 +459,7 @@ export default function App() {
     ) : (
       <button
         key={f.id}
-        className={`chip-btn ${on ? "on" : ""}`}
+        className={`chip-btn ${on ? "on" : ""} ${f.parent_id ? "sub" : ""}`}
         onClick={() => setScope(`folder:${f.id}`)}
         onContextMenu={(e) => openFolderMenu(e, f)}
       >
@@ -422,6 +485,26 @@ export default function App() {
       onBlur={submitFolder}
     />
   );
+
+  // Chaque dossier est suivi de ses sous-dossiers ; le champ de saisie d'un nouveau
+  // sous-dossier s'affiche à la fin du groupe de son parent.
+  const folderList = (variant: "nav" | "chip") =>
+    ov.folders.map((f, i) => {
+      const next = ov.folders[i + 1];
+      const group = f.parent_id ?? f.id;
+      const endsGroup = !next || (next.parent_id ?? next.id) !== group;
+      return (
+        <Fragment key={f.id}>
+          {folderEntry(f, variant)}
+          {endsGroup && newFolder !== null && newFolderParent === group && newFolderInput(variant === "chip")}
+        </Fragment>
+      );
+    });
+
+  const startNewFolder = (parent: string | null) => {
+    setNewFolderParent(parent);
+    setNewFolder("");
+  };
 
   const header = (
     <header className="top">
@@ -451,13 +534,25 @@ export default function App() {
           <button className={`chip-btn ${scope === "pinned" ? "on" : ""}`} onClick={() => setScope("pinned")}>
             {t("pinned")} <em>{ov.pinned}</em>
           </button>
-          {ov.folders.map((f) => folderEntry(f, "chip"))}
-          {newFolder !== null ? (
+          {folderList("chip")}
+          {newFolder !== null && newFolderParent === null ? (
             newFolderInput(true)
           ) : (
-            <button className="add" title={t("new_folder")} aria-label={t("new_folder")} onClick={() => setNewFolder("")}>+</button>
+            <button className="add" title={t("new_folder")} aria-label={t("new_folder")} onClick={() => startNewFolder(null)}>+</button>
           )}
         </div>
+      )}
+      {activeFolder && (
+        <button
+          className="gear"
+          onClick={() => setAdding(true)}
+          title={t("add_item_tip", { name: activeFolder.name })}
+          aria-label={t("add_item_tip", { name: activeFolder.name })}
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 5v14M5 12h14" />
+          </svg>
+        </button>
       )}
       {prefs.show_capture_toggle && (
         <button
@@ -524,10 +619,10 @@ export default function App() {
       </button>
       <div className="h">
         <span>{t("folders")}</span>
-        <button className="add" title={t("new_folder")} aria-label={t("new_folder")} onClick={() => setNewFolder("")}>+</button>
+        <button className="add" title={t("new_folder")} aria-label={t("new_folder")} onClick={() => startNewFolder(null)}>+</button>
       </div>
-      {ov.folders.map((f) => folderEntry(f, "nav"))}
-      {newFolder !== null && newFolderInput(false)}
+      {folderList("nav")}
+      {newFolder !== null && newFolderParent === null && newFolderInput(false)}
       <div className="spacer" />
       {scope === "history" && (
         <button className="nav quiet" onClick={() => act(() => invoke("clear_history"), t("toast_cleared"))}>
@@ -554,6 +649,11 @@ export default function App() {
       <span>
         {query ? t("try_other") : scope === "history" ? t("empty_history") : t("empty_folder")}
       </span>
+      {activeFolder && !query && (
+        <button className="btn" onClick={() => setAdding(true)}>
+          {t("add_item")}
+        </button>
+      )}
     </div>
   );
 
@@ -564,7 +664,7 @@ export default function App() {
       key={it.id}
       className={`clip ${i === sel ? "on" : ""}`}
       onMouseMove={() => i !== sel && setSel(i)}
-      onClick={() => paste(it)}
+      onClick={(e) => clickItem(e, it)}
       onContextMenu={(e) => openItemMenu(e, it)}
     >
       {it.kind === "image" ? (
@@ -574,7 +674,9 @@ export default function App() {
       )}
       <div className="txt">
         <div className={`main ${it.kind === "text" && looksLikeCode(it.text) ? "code" : ""}`}>
-          {it.kind === "image"
+          {it.title
+            ? it.title
+            : it.kind === "image"
             ? t("image_label", { meta: it.meta })
             : it.kind === "files"
               ? it.preview.split("\n").slice(0, 2).join(", ") + (it.preview.split("\n").length > 2 ? "…" : "")
@@ -589,7 +691,7 @@ export default function App() {
           {folderOf(it) && (
             <span className="chip">
               <i className="dot" style={{ background: folderOf(it)?.color }} />
-              {folderOf(it)?.name}
+              {folderOf(it) && folderLabel(folderOf(it)!)}
             </span>
           )}
         </div>
@@ -605,7 +707,7 @@ export default function App() {
         key={it.id}
         className={`card ${i === sel ? "on" : ""} k-${it.kind}`}
         onMouseMove={() => i !== sel && setSel(i)}
-        onClick={() => paste(it)}
+        onClick={(e) => clickItem(e, it)}
         onContextMenu={(e) => openItemMenu(e, it)}
       >
         <div className="card-head">
@@ -615,7 +717,9 @@ export default function App() {
           {actions(it)}
         </div>
         <div className="card-body">
-          {it.kind === "image" ? (
+          {it.title ? (
+            <p className="ttl">{it.title}</p>
+          ) : it.kind === "image" ? (
             <img src={imageSrc(it)} alt="" onError={(e) => ((e.target as HTMLImageElement).src = it.preview)} />
           ) : it.kind === "link" ? (
             <div className="link-view">
@@ -633,7 +737,7 @@ export default function App() {
           {folderOf(it) && (
             <span className="chip">
               <i className="dot" style={{ background: folderOf(it)?.color }} />
-              {folderOf(it)?.name}
+              {folderOf(it) && folderLabel(folderOf(it)!)}
             </span>
           )}
         </div>
@@ -653,7 +757,7 @@ export default function App() {
       { label: it.pinned ? t("cm_unpin") : t("cm_pin"), run: () => act(() => invoke("toggle_pin", { id: it.id })) },
       { label: t("cm_file"), run: () => setPicking(it) },
     );
-    if (canEdit(it)) entries.push({ label: t("cm_edit"), run: () => setEditing(it) });
+    entries.push({ label: t("cm_edit"), run: () => openItem(it) });
     entries.push({
       label: t("cm_delete"),
       danger: true,
@@ -665,7 +769,7 @@ export default function App() {
   const renderMenu = () => {
     if (!menu) return null;
     const left = Math.max(6, Math.min(menu.x, window.innerWidth - 250));
-    const top = Math.max(6, Math.min(menu.y, window.innerHeight - (menu.kind === "folder" ? 270 : 260)));
+    const top = Math.max(6, Math.min(menu.y, window.innerHeight - (menu.kind === "folder" ? 380 : 260)));
     const close = () => setMenu(null);
     return (
       <div className="ctx-overlay" onMouseDown={close} onContextMenu={(e) => { e.preventDefault(); close(); }}>
@@ -722,7 +826,36 @@ export default function App() {
                   }}
                 />
               </div>
+              {menu.folder.parent_id && !menu.folder.inherits && (
+                <button role="menuitem" className="ctx-item" onClick={() => setColor(menu.folder, "")}>
+                  {t("fm_inherit")}
+                </button>
+              )}
               <div className="ctx-sep" />
+              {!menu.folder.parent_id && (
+                <button
+                  role="menuitem"
+                  className="ctx-item"
+                  onClick={() => {
+                    const id = menu.folder.id;
+                    close();
+                    startNewFolder(id);
+                  }}
+                >
+                  {t("fm_new_sub")}
+                </button>
+              )}
+              <button
+                role="menuitem"
+                className="ctx-item"
+                onClick={() => {
+                  const f = menu.folder;
+                  close();
+                  setMoving(f);
+                }}
+              >
+                {t("fm_move")}
+              </button>
               <button
                 role="menuitem"
                 className="ctx-item"
@@ -776,8 +909,45 @@ export default function App() {
         ) : (
           <>
             {header}
-            <div className="body">
+            <div className="body" style={{ "--side-w": `${sideW}px` } as React.CSSProperties}>
               {sidebar}
+              {sidebar && (
+                <div
+                  className="resizer"
+                  role="separator"
+                  aria-orientation="vertical"
+                  aria-label={t("resize_side")}
+                  title={t("resize_side")}
+                  aria-valuemin={SIDE_MIN}
+                  aria-valuemax={SIDE_MAX}
+                  aria-valuenow={sideW}
+                  tabIndex={0}
+                  onPointerDown={(e) => {
+                    e.preventDefault();
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                    sideDrag.current = { x: e.clientX, w: sideW };
+                  }}
+                  onPointerMove={(e) => {
+                    if (sideDrag.current) setSideW(clampSide(sideDrag.current.w + e.clientX - sideDrag.current.x));
+                  }}
+                  onPointerUp={() => {
+                    sideDrag.current = null;
+                    localStorage.setItem(SIDE_KEY, String(sideW));
+                  }}
+                  onDoubleClick={() => {
+                    setSideW(SIDE_DEFAULT);
+                    localStorage.setItem(SIDE_KEY, String(SIDE_DEFAULT));
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    const w = clampSide(sideW + (e.key === "ArrowRight" ? 16 : -16));
+                    setSideW(w);
+                    localStorage.setItem(SIDE_KEY, String(w));
+                  }}
+                />
+              )}
               <main
                 className={`list ${strip ? "cards" : ""}`}
                 ref={listRef}
@@ -792,21 +962,99 @@ export default function App() {
           </>
         )}
 
+        {adding && activeFolder && (
+          <Editor
+            id={null}
+            title={t("add_title", { name: activeFolder.name })}
+            text=""
+            initialTitle=""
+            t={t}
+            onCancel={() => {
+              setAdding(false);
+              searchRef.current?.focus();
+            }}
+            onSave={async (text, html, title) => {
+              const folderId = activeFolder.id;
+              setAdding(false);
+              await act(() => invoke("add_item", { text: text ?? "", html: html ?? "", title, folderId }), t("toast_added"));
+              searchRef.current?.focus();
+            }}
+          />
+        )}
+
         {editing && (
           <Editor
             id={editing.id}
             text={editing.text}
+            initialTitle={editing.title}
             t={t}
             onCancel={() => {
               setEditing(null);
               searchRef.current?.focus();
             }}
-            onSave={async (text, html) => {
+            onSave={async (text, html, title) => {
+              const it = editing;
               setEditing(null);
-              await act(() => invoke("update_item", { id: editing.id, text, html }), t("toast_edited"));
+              await act(
+                () =>
+                  text === null
+                    ? invoke("set_item_title", { id: it.id, title })
+                    : invoke("update_item", { id: it.id, text, html: html ?? "", title }),
+                t("toast_edited"),
+              );
               searchRef.current?.focus();
             }}
           />
+        )}
+
+        {viewing && (
+          <div className="overlay" onClick={() => setViewing(null)}>
+            <div
+              className="glass dialog edit"
+              onClick={(e) => e.stopPropagation()}
+              onKeyDown={(e) => {
+                e.stopPropagation();
+                if (e.key === "Escape") setViewing(null);
+              }}
+            >
+              <h2>{t("view_title")}</h2>
+              <input
+                className="text title-input"
+                autoFocus
+                value={viewTitle}
+                maxLength={200}
+                placeholder={t("title_ph")}
+                aria-label={t("title_label")}
+                onChange={(e) => setViewTitle(e.target.value)}
+                spellCheck={false}
+              />
+              {viewing.kind === "image" ? (
+                <div className="view-media">
+                  <img src={imageSrc(viewing)} alt="" onError={(e) => ((e.target as HTMLImageElement).src = viewing.preview)} />
+                  <span className="hint">{viewing.meta}</span>
+                </div>
+              ) : (
+                <div className="view-files">
+                  <strong>{t("view_files")}</strong>
+                  <pre>{viewing.text || viewing.preview}</pre>
+                </div>
+              )}
+              <div className="row">
+                <button className="btn ghost" onClick={() => setViewing(null)}>{t("close")}</button>
+                <button
+                  className="btn"
+                  disabled={viewTitle.trim() === viewing.title.trim()}
+                  onClick={async () => {
+                    const it = viewing;
+                    setViewing(null);
+                    await act(() => invoke("set_item_title", { id: it.id, title: viewTitle }), t("toast_edited"));
+                  }}
+                >
+                  {t("save")}
+                </button>
+              </div>
+            </div>
+          </div>
         )}
 
         {picking && (
@@ -824,7 +1072,7 @@ export default function App() {
                       await act(() => invoke("move_item", { id: it.id, folderId: f.id }), t("toast_filed", { name: f.name }));
                     }}
                   >
-                    <span><i className="dot" style={{ background: f.color }} />{f.name}</span>
+                    <span><i className="dot" style={{ background: f.color }} />{f.parent_id ? folderLabel(f) : f.name}</span>
                   </button>
                 ))}
                 {ov.folders.length === 0 && <p className="hint">{t("create_folder_first")}</p>}
@@ -839,6 +1087,46 @@ export default function App() {
                   >
                     {t("remove_from_folder")}
                   </button>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {moving && (
+          <div className="overlay" onClick={() => setMoving(null)}>
+            <div className="glass dialog" onClick={(e) => e.stopPropagation()}>
+              <h2>{t("move_title", { name: moving.name })}</h2>
+              <div className="picklist">
+                {ov.folders
+                  .filter((f) => !f.parent_id && f.id !== moving.id && f.id !== moving.parent_id)
+                  .map((f) => (
+                    <button
+                      key={f.id}
+                      className="nav"
+                      onClick={async () => {
+                        const m = moving;
+                        setMoving(null);
+                        await act(() => invoke("move_folder", { id: m.id, parentId: f.id }));
+                      }}
+                    >
+                      <span><i className="dot" style={{ background: f.color }} />{f.name}</span>
+                    </button>
+                  ))}
+                {moving.parent_id && (
+                  <button
+                    className="nav quiet"
+                    onClick={async () => {
+                      const m = moving;
+                      setMoving(null);
+                      await act(() => invoke("move_folder", { id: m.id, parentId: null }));
+                    }}
+                  >
+                    {t("move_top")}
+                  </button>
+                )}
+                {!moving.parent_id && ov.folders.filter((f) => !f.parent_id && f.id !== moving.id).length === 0 && (
+                  <p className="hint">{t("move_none")}</p>
                 )}
               </div>
             </div>

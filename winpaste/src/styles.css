@@ -124,7 +124,15 @@ kbd {
 }
 .pill.warn { background: var(--warn-soft); color: var(--warn); }
 
-.body { flex: 1; min-height: 0; display: grid; grid-template-columns: 188px minmax(0, 1fr); gap: 10px; padding: 0 14px; }
+.body { position: relative; flex: 1; min-height: 0; display: grid; grid-template-columns: var(--side-w, 188px) minmax(0, 1fr); gap: 10px; padding: 0 14px; }
+.resizer { position: absolute; top: 4px; bottom: 4px; left: calc(14px + var(--side-w, 188px)); width: 10px; cursor: col-resize; z-index: 2; touch-action: none; }
+.resizer::after { content: ""; position: absolute; top: 0; bottom: 0; left: 4px; width: 2px; border-radius: 2px; background: transparent; transition: background .15s; }
+.resizer:hover::after, .resizer:focus-visible::after { background: var(--accent); opacity: .55; }
+.resizer:focus-visible { outline: none; }
+.nav.sub { margin-left: 14px; padding: 7px 10px; font-size: 13px; }
+.nav.sub .dot { width: 7px; height: 7px; border-radius: 3px; }
+.chip-btn.sub { font-size: 11.5px; padding: 6px 10px; }
+.chip-btn.sub .dot { width: 7px; height: 7px; }
 .side { display: flex; flex-direction: column; gap: 4px; min-height: 0; overflow-y: auto; padding: 2px 0; }
 .nav {
   font: inherit; color: var(--fg); background: transparent; border: 0; cursor: pointer; text-align: left;

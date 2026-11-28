@@ -4,15 +4,21 @@ import type { TFn } from "./i18n";
 import { escapeToHtml, safeHref, sanitizeHtml } from "./sanitize";
 
 type Props = {
-  id: string;
+  /** Identifiant de l'élément à modifier ; null pour en saisir un nouveau. */
+  id: string | null;
+  title?: string;
   text: string;
   t: TFn;
   onCancel: () => void;
-  onSave: (text: string, html: string) => void;
+  /** Titre actuel de l'élément. */
+  initialTitle?: string;
+  /** `text` et `html` valent null quand seul le titre a changé. */
+  onSave: (text: string | null, html: string | null, title: string) => void;
 };
 
 /** Éditeur d'un élément : onglet texte brut et onglet texte enrichi. */
-export default function Editor({ id, text, t, onCancel, onSave }: Props) {
+export default function Editor({ id, title, initialTitle = "", text, t, onCancel, onSave }: Props) {
+  const [itemTitle, setItemTitle] = useState(initialTitle);
   const [ready, setReady] = useState(false);
   const [hadHtml, setHadHtml] = useState(false);
   const [tab, setTab] = useState<"plain" | "rich">("plain");
@@ -26,6 +32,11 @@ export default function Editor({ id, text, t, onCancel, onSave }: Props) {
   const savedRange = useRef<Range | null>(null);
 
   useEffect(() => {
+    if (id === null) {
+      richHtml.current = "";
+      setReady(true);
+      return;
+    }
     invoke<string>("get_item_html", { id }).then((h) => {
       const clean = h ? sanitizeHtml(h) : "";
       richHtml.current = clean || escapeToHtml(text);
@@ -56,15 +67,18 @@ export default function Editor({ id, text, t, onCancel, onSave }: Props) {
 
   const save = () => {
     if (tab === "rich") leaveRich();
-    if (edited === null) return onCancel();
+    if (edited === null) {
+      if (id !== null && itemTitle.trim() !== initialTitle.trim()) return onSave(null, null, itemTitle);
+      return onCancel();
+    }
     if (edited === "rich") {
       const el = richRef.current;
       const textOut = el
         ? el.innerText.replace(/ /g, " ").replace(/\n{3,}/g, "\n\n").trimEnd()
         : plain;
-      onSave(tab === "rich" ? textOut : plain, richHtml.current);
+      onSave(tab === "rich" ? textOut : plain, richHtml.current, itemTitle);
     } else {
-      onSave(plain, "");
+      onSave(plain, "", itemTitle);
     }
   };
 
@@ -117,7 +131,16 @@ export default function Editor({ id, text, t, onCancel, onSave }: Props) {
   return (
     <div className="overlay" onClick={onCancel}>
       <div className="glass dialog edit" onClick={(e) => e.stopPropagation()} onKeyDown={onKeyDown}>
-        <h2>{t("edit_title")}</h2>
+        <h2>{title ?? t("edit_title")}</h2>
+        <input
+          className="text title-input"
+          value={itemTitle}
+          maxLength={200}
+          placeholder={t("title_ph")}
+          aria-label={t("title_label")}
+          onChange={(e) => setItemTitle(e.target.value)}
+          spellCheck={false}
+        />
         <div className="seg" role="tablist">
           <button role="tab" aria-selected={tab === "plain"} className={tab === "plain" ? "on" : ""} onClick={() => switchTab("plain")}>
             {t("tab_plain")}

@@ -27,15 +27,24 @@ pub struct Item {
     pub pinned: bool,
     pub created_at: i64,
     pub has_html: bool,
+    /// Titre donné par l'utilisateur ; remplace l'aperçu quand il n'est pas vide.
+    pub title: String,
 }
 
 #[derive(Serialize, Clone)]
 pub struct Folder {
     pub id: String,
     pub name: String,
+    /// Couleur effective (celle du dossier parent pour un sous-dossier qui n'a pas la sienne).
     pub color: String,
     pub count: i64,
+    /// Dossier parent, pour un sous-dossier (un seul niveau).
+    pub parent_id: Option<String>,
+    /// Sous-dossier qui reprend la couleur de son parent.
+    pub inherits: bool,
 }
+
+pub const DEFAULT_FOLDER_COLOR: &str = "#0F766E";
 
 #[derive(Serialize)]
 pub struct Overview {
@@ -90,6 +99,18 @@ pub fn open(path: &Path) -> rusqlite::Result<Connection> {
         .exists([])?;
     if !has_html {
         conn.execute("ALTER TABLE items ADD COLUMN html TEXT NOT NULL DEFAULT ''", [])?;
+    }
+    let has_title: bool = conn
+        .prepare("SELECT 1 FROM pragma_table_info('items') WHERE name='title'")?
+        .exists([])?;
+    if !has_title {
+        conn.execute("ALTER TABLE items ADD COLUMN title TEXT NOT NULL DEFAULT ''", [])?;
+    }
+    let has_parent: bool = conn
+        .prepare("SELECT 1 FROM pragma_table_info('folders') WHERE name='parent_id'")?
+        .exists([])?;
+    if !has_parent {
+        conn.execute("ALTER TABLE folders ADD COLUMN parent_id TEXT", [])?;
     }
     Ok(conn)
 }
@@ -183,20 +204,29 @@ pub fn list_items(
     limit: i64,
 ) -> rusqlite::Result<Vec<Item>> {
     let mut sql = String::from(
-        "SELECT i.id,i.kind,i.text,i.preview,i.meta,i.source,i.folder_id,i.pinned,i.created_at,i.hash,(i.html!='')
+        "SELECT i.id,i.kind,i.text,i.preview,i.meta,i.source,i.folder_id,i.pinned,i.created_at,i.hash,(i.html!=''),i.title
          FROM items i WHERE i.deleted=0",
     );
     let mut args: Vec<rusqlite::types::Value> = vec![];
     if scope == "pinned" {
         sql.push_str(" AND i.pinned=1");
     } else if let Some(fid) = scope.strip_prefix("folder:") {
-        sql.push_str(" AND i.folder_id=?");
+        // Un dossier affiche aussi le contenu de ses sous-dossiers.
+        sql.push_str(
+            " AND (i.folder_id=? OR i.folder_id IN (SELECT id FROM folders WHERE parent_id=? AND deleted=0))",
+        );
+        args.push(fid.to_string().into());
         args.push(fid.to_string().into());
     }
     let q = fts_query(query);
     if !q.is_empty() {
-        sql.push_str(" AND i.rowid IN (SELECT rowid FROM items_fts WHERE items_fts MATCH ?)");
+        // La recherche porte sur le texte et sur le titre.
+        sql.push_str(
+            " AND (i.rowid IN (SELECT rowid FROM items_fts WHERE items_fts MATCH ?) OR i.title LIKE ? ESCAPE '\\')",
+        );
         args.push(q.into());
+        let like = query.trim().replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_");
+        args.push(format!("%{like}%").into());
     }
     sql.push_str(" ORDER BY i.pinned DESC, i.created_at DESC LIMIT ?");
     args.push(limit.into());
@@ -215,6 +245,7 @@ pub fn list_items(
             created_at: r.get(8)?,
             hash: r.get(9)?,
             has_html: r.get::<_, i64>(10)? != 0,
+            title: r.get(11)?,
         })
     })?;
     rows.collect()
@@ -228,20 +259,51 @@ pub fn overview(conn: &Connection) -> rusqlite::Result<Overview> {
         |r| r.get(0),
     )?;
     let mut stmt = conn.prepare(
-        "SELECT f.id,f.name,f.color,
-                (SELECT COUNT(*) FROM items i WHERE i.folder_id=f.id AND i.deleted=0)
-         FROM folders f WHERE f.deleted=0 ORDER BY f.created_at",
+        "SELECT id,name,color,parent_id FROM folders WHERE deleted=0 ORDER BY created_at,id",
     )?;
-    let folders = stmt
-        .query_map([], |r| {
-            Ok(Folder {
-                id: r.get(0)?,
-                name: r.get(1)?,
-                color: r.get(2)?,
-                count: r.get(3)?,
-            })
-        })?
+    let raws: Vec<(String, String, String, Option<String>)> = stmt
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))?
         .collect::<Result<_, _>>()?;
+    let mut stmt = conn.prepare(
+        "SELECT folder_id, COUNT(*) FROM items WHERE deleted=0 AND folder_id IS NOT NULL GROUP BY folder_id",
+    )?;
+    let counts: std::collections::HashMap<String, i64> = stmt
+        .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?)))?
+        .collect::<Result<_, _>>()?;
+
+    // Un seul niveau : un sous-dossier dont le parent a disparu (ou est lui-même un
+    // sous-dossier, après une modification simultanée sur deux PC) redevient un dossier.
+    let top_ids: std::collections::HashSet<&str> =
+        raws.iter().filter(|f| f.3.is_none()).map(|f| f.0.as_str()).collect();
+    let parent_of = |f: &(String, String, String, Option<String>)| -> Option<String> {
+        f.3.clone().filter(|p| top_ids.contains(p.as_str()))
+    };
+    let own = |id: &str| counts.get(id).copied().unwrap_or(0);
+
+    let mut folders = vec![];
+    for top in raws.iter().filter(|f| parent_of(f).is_none()) {
+        let color = if top.2.is_empty() { DEFAULT_FOLDER_COLOR.to_string() } else { top.2.clone() };
+        let kids: Vec<_> = raws.iter().filter(|f| parent_of(f).as_deref() == Some(top.0.as_str())).collect();
+        let total = own(&top.0) + kids.iter().map(|k| own(&k.0)).sum::<i64>();
+        folders.push(Folder {
+            id: top.0.clone(),
+            name: top.1.clone(),
+            color: color.clone(),
+            count: total,
+            parent_id: None,
+            inherits: false,
+        });
+        for k in kids {
+            folders.push(Folder {
+                id: k.0.clone(),
+                name: k.1.clone(),
+                color: if k.2.is_empty() { color.clone() } else { k.2.clone() },
+                count: own(&k.0),
+                parent_id: Some(top.0.clone()),
+                inherits: k.2.is_empty(),
+            });
+        }
+    }
     Ok(Overview { history, pinned, folders })
 }
 
@@ -293,6 +355,48 @@ mod tests {
         // Une seconde ouverture ne doit pas échouer (colonne déjà présente).
         drop(conn);
         assert!(open(&path).is_ok());
+    }
+
+    #[test]
+    fn subfolders_one_level_with_inherited_color() {
+        let path = std::env::temp_dir().join(format!("winpaste-sub-{}.db", uuid::Uuid::new_v4()));
+        let conn = open(&path).unwrap();
+        let ins = |id: &str, color: &str, parent: Option<&str>, t: i64| {
+            conn.execute(
+                "INSERT INTO folders(id,name,color,created_at,updated_at,parent_id) VALUES(?1,?1,?2,?3,?3,?4)",
+                params![id, color, t, parent],
+            )
+            .unwrap();
+        };
+        ins("p", "#112233", None, 1);
+        ins("a", "", Some("p"), 2);
+        ins("b", "#445566", Some("p"), 3);
+        ins("orphan", "", Some("gone"), 4); // parent introuvable
+        ins("deep", "", Some("a"), 5); // petit-enfant : un seul niveau autorisé
+        for (id, folder) in [("i1", "p"), ("i2", "a"), ("i3", "b")] {
+            conn.execute(
+                "INSERT INTO items(id,kind,hash,created_at,updated_at,folder_id) VALUES(?1,'text',?1,1,1,?2)",
+                params![id, folder],
+            )
+            .unwrap();
+        }
+        let ov = overview(&conn).unwrap();
+        let get = |id: &str| ov.folders.iter().find(|f| f.id == id).unwrap();
+        assert_eq!(get("a").color, "#112233");
+        assert!(get("a").inherits);
+        assert_eq!(get("b").color, "#445566");
+        assert!(!get("b").inherits);
+        assert_eq!(get("p").count, 3, "le parent compte aussi ses sous-dossiers");
+        assert_eq!(get("a").count, 1);
+        assert_eq!(get("orphan").parent_id, None);
+        assert_eq!(get("orphan").color, DEFAULT_FOLDER_COLOR);
+        assert_eq!(get("deep").parent_id, None);
+        // Ordre : chaque parent suivi de ses sous-dossiers.
+        let order: Vec<&str> = ov.folders.iter().map(|f| f.id.as_str()).collect();
+        assert_eq!(&order[..3], ["p", "a", "b"]);
+        // Ouvrir le parent affiche aussi le contenu de ses sous-dossiers.
+        assert_eq!(list_items(&conn, "", "folder:p", 10).unwrap().len(), 3);
+        assert_eq!(list_items(&conn, "", "folder:a", 10).unwrap().len(), 1);
     }
 
     #[test]
