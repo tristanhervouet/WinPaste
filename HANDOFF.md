@@ -1,66 +1,70 @@
-# WinPaste — note de reprise
+# WinPaste — handoff notes
 
-Gestionnaire de presse-papier pour Windows : historique, dossiers, édition (texte brut / enrichi), recherche, synchronisation chiffrée. Le code de l'app est dans `winpaste/`. Le plan initial est dans `docs/plan-winpaste.html`.
+Windows clipboard manager: history, folders, editing (plain / rich text), search, encrypted sync. The app code lives in `winpaste/`. The original plan is in `docs/plan-winpaste.html` (French).
 
-## Démarrer sur un nouveau PC
+## Getting started on a new PC
 
-Prérequis : Node.js, Rust (rustup), Visual Studio Build Tools (charge de travail « Développement Desktop en C++ »), WebView2 (déjà présent sous Windows 11).
+Requirements: Node.js, Rust (rustup), Visual Studio Build Tools ("Desktop development with C++"), WebView2 (already on Windows 11).
 
 ```powershell
 cd winpaste
 npm install
-npm run tauri dev      # lancement en développement
-npm run tauri build    # installateur NSIS -> src-tauri/target/release/bundle/nsis/
-cargo test --manifest-path src-tauri/Cargo.toml   # tests Rust
+npm run tauri dev      # development
+npm run tauri build    # NSIS installer -> src-tauri/target/release/bundle/nsis/
+cargo test --manifest-path src-tauri/Cargo.toml   # Rust tests
 ```
 
-La première compilation Rust est longue (plusieurs minutes).
+The first Rust build takes several minutes. Building the installer needs `TAURI_SIGNING_PRIVATE_KEY` (and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`) set, because updater artifacts are signed.
 
-## Stack et décisions
+## Stack and decisions
 
-- Tauri 2 (Rust + WebView2) et React 19 + TypeScript + Vite. Design « Aurora » : verre dépoli, accent teal `#0F766E`, halos pêche, menthe et ciel.
-- Rust : rusqlite (SQLite WAL, FTS5), arboard et clipboard-win (texte, HTML, fichiers, images), `windows` (SendInput, focus, DPAPI), argon2 + chacha20poly1305 (chiffrement de la synchronisation).
-- Plugins Tauri : global-shortcut, autostart, dialog, single-instance, opener.
-- Suppressions logiques (`deleted`), fusion par `updated_at` (le plus récent gagne).
-- Le hash SHA-256 se formate avec `db::sha_hex` (sha2 0.11 n'a pas `LowerHex`).
+- Tauri 2 (Rust + WebView2), React 19 + TypeScript + Vite. "Aurora" design: frosted glass, teal accent `#0F766E`, peach, mint and sky glows.
+- Rust: rusqlite (SQLite WAL, FTS5), arboard and clipboard-win (text, HTML, files, images), `windows` (SendInput, focus, DPAPI), argon2 + chacha20poly1305 (sync encryption), notify (sync folder watcher).
+- Tauri plugins: global-shortcut, autostart, dialog, single-instance, opener, updater.
+- Soft deletes (`deleted`), merge by `updated_at` (most recent wins).
+- Format SHA-256 with `db::sha_hex` (sha2 0.11 has no `LowerHex`).
+- Snapshot format `v: 2` adds item titles and subfolders; peers older than v2 must not erase them.
 
-## Fichiers clés
+## Key files
 
-| Fichier | Rôle |
+| File | Role |
 |---|---|
-| `src-tauri/src/lib.rs` | État de l'app, commandes Tauri, géométrie de fenêtre, tray, événements de fenêtre |
-| `src-tauri/src/clip.rs` | Écoute du presse-papier, capture, écriture, collage (Ctrl+V simulé), suivi du focus |
-| `src-tauri/src/db.rs` | Schéma SQLite, upsert, liste, purge, tests |
-| `src-tauri/src/settings.rs` | Réglages (JSON), valeurs par défaut, migrations |
-| `src-tauri/src/sync.rs` | Synchronisation par dossier cloud (+ 4 tests) |
-| `src-tauri/src/i18n.rs` | Langue Windows, textes du tray |
-| `src/App.tsx` | Interface principale (liste, dossiers, menus contextuels, modes de collage) |
-| `src/Settings.tsx` | Réglages, garde « modifications non enregistrées » |
-| `src/Editor.tsx`, `src/sanitize.ts` | Éditeur enrichi et liste blanche HTML |
-| `src/i18n.ts` | Textes FR/EN. Les erreurs Rust sont renvoyées sous la forme `E:code` |
-| `src-tauri/tauri.conf.json` | Fenêtre, bundle NSIS (`installerIcon`, hooks) |
-| `src-tauri/installer-hooks.nsh` | Lance l'app après installation |
-| `design/icons/` | Propositions d'icônes ; l'icône retenue est `icon-w-1024.png` (le W « Double V ») |
+| `src-tauri/src/lib.rs` | App state, Tauri commands, window geometry, tray, window events |
+| `src-tauri/src/clip.rs` | Clipboard listener, capture, write, paste (simulated Ctrl+V), focus tracking, auto cleanup |
+| `src-tauri/src/db.rs` | SQLite schema, upsert, list, prune, folder tree, tests |
+| `src-tauri/src/settings.rs` | Settings (JSON), defaults, migrations, synced subset |
+| `src-tauri/src/sync.rs` | Folder-based sync, watcher, merge (+ tests) |
+| `src-tauri/src/i18n.rs` | Windows language, tray texts |
+| `src/App.tsx` | Main UI (list, folder tree, context menus, paste modes) |
+| `src/Settings.tsx` | Settings, "unsaved changes" guard, updates section |
+| `src/Editor.tsx`, `src/sanitize.ts` | Rich editor and HTML allow-list |
+| `src/updater.ts` | Update check shared by startup check and settings |
+| `src/i18n.ts` | FR/EN strings. Rust errors are returned as `E:code` |
+| `src-tauri/tauri.conf.json` | Window, NSIS bundle, updater endpoint and public key |
+| `src-tauri/installer-hooks.nsh` | Starts the app after install |
+| `.github/workflows/release.yml` | Builds and publishes a signed release on a `v*` tag |
 
-## Comportements à connaître
+## Behavior to know
 
-- Raccourci global par défaut : `Alt+V` (modifiable dans les réglages).
-- Dispositions : popup (fenêtre redimensionnable et déplaçable, taille mémorisée jusqu'à la fermeture de l'app), compact (près du curseur), et barres en bas, en haut, à gauche ou à droite.
-- La fenêtre se masque à la perte de focus, sauf pendant la première exécution, pendant l'ouverture des réglages, avec `hold_open`, ou si l'option « garder la fenêtre affichée après collage » est active. Dans ce dernier cas l'app apparaît dans la barre des tâches et peut être réduite.
-- Actions sur un élément : Coller, Coller en texte brut, Épingler, Supprimer. « Ranger » et « Modifier » sont dans le clic droit.
-- Couleur de dossier : clic droit, palette ou saisie `#RRGGBB`.
-- Synchronisation : chaque appareil écrit son propre `devices/<id>.wps` chiffré, plus `blobs/` et `meta.json`, dans un dossier choisi (OneDrive, Google Drive ou Dropbox, via leur client de bureau) sous `WinPaste-Sync`. La clé est dérivée d'une phrase secrète (argon2) et conservée avec DPAPI (`sync.key`). Il n'y a pas encore d'API OAuth directe.
+- Default global shortcut: `Alt+V` (configurable).
+- Layouts: popup (resizable, movable, size remembered), compact (near the cursor), and bars at the bottom, top, left or right.
+- The window hides when it loses focus, except during first run, while settings are open, with `hold_open`, or when "keep window open after paste" is on. In that last case it is a normal window (not always on top) with a taskbar entry.
+- Item actions: Paste, Paste as plain text, Pin, Delete. "Move to folder" and "Edit" are in the right-click menu. Double-click opens the editor.
+- Folder color: right-click, palette or `#RRGGBB`. Subfolders (one level) inherit the parent color unless they have their own.
+- Sync: each device writes its own encrypted `devices/<id>.wps`, plus `blobs/` and `meta.json`, under `WinPaste-Sync` in a cloud-synced folder. The key is derived from a passphrase (argon2) and kept with DPAPI (`sync.key`). There is no direct OAuth API yet.
+- Capture ignores copies flagged by password managers unless "capture protected content" is on. History older than the cleanup delay (6 months by default) is soft-deleted, except pinned items and items in folders.
 
-## Pièges rencontrés
+## Pitfalls
 
-- **Icône non mise à jour** : cargo met en cache l'icône intégrée à l'exécutable. Après un changement d'icône, faire `cargo clean -p winpaste` (et `--release`), puis reconstruire. L'icône de l'installateur vient de `bundle.windows.nsis.installerIcon`. Windows peut afficher l'ancienne icône en cache ; `ie4uinit.exe -show` la rafraîchit.
-- **Ombre de fenêtre** : elle ajoute une bordure invisible qui fait déborder les barres ; elle n'est activée que pour popup et compact.
-- **Arguments d'invoke** : les noms sont en camelCase côté JS (`folderId`).
-- **Tests de l'interface** : lancer `npm run tauri dev` avec `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9222` permet de piloter l'interface via le protocole CDP. Les clics souris synthétiques sont peu fiables ; passer par le DOM ou `SetWindowPos`.
-- **Raccourci utilisé pour les tests** : lire le vrai raccourci dans `settings.json` plutôt que de supposer la valeur par défaut.
+- **Stale icon**: cargo caches the icon embedded in the executable. After changing it, run `cargo clean -p winpaste` (and `--release`), then rebuild. The installer icon comes from `bundle.windows.nsis.installerIcon`. Windows may show a cached icon; `ie4uinit.exe -show` refreshes it.
+- **Window shadow**: it adds an invisible border that makes bars overflow; it is only enabled for popup and compact.
+- **Invoke arguments**: names are camelCase on the JS side (`folderId`).
+- **UI testing**: run `npm run tauri dev` with `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9222` to drive the UI over CDP. Synthetic mouse clicks are unreliable; use the DOM or `SetWindowPos`.
+- **Test shortcut**: read the real shortcut from `settings.json` rather than assuming the default.
+- **Updater key**: the private signing key must never be committed; if it is lost, no further update can be signed.
 
-## Idées non réalisées
+## Not done
 
-- Application Android (le format de synchronisation est prévu pour).
-- Synchronisation directe via OAuth Google Drive / Microsoft Graph.
-- Installateur signé.
+- Android app (the sync format is designed for it).
+- Direct sync through Google Drive / Microsoft Graph OAuth.
+- Authenticode-signed installer.

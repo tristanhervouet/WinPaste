@@ -1,0 +1,67 @@
+# WinPaste
+
+A clipboard manager for Windows: searchable history, folders, editing, and encrypted sync between your PCs.
+
+Built with [Tauri 2](https://tauri.app) (Rust + WebView2), React 19 and TypeScript. The interface is available in English and French and follows your Windows language.
+
+## Features
+
+- **Clipboard history** of text, rich text (HTML), images, links and files, with the source application.
+- **Fast search** across the whole history (SQLite FTS5).
+- **Global shortcut** (`Alt+V` by default) to open the window; pick an item to paste it straight into the app you were using.
+- **Rich or plain paste**: paste with formatting, or as plain text.
+- **Folders and subfolders** (one level) with colors; pin the items you reuse.
+- **Edit and create items**: double-click an item to view or edit it (plain or rich text), give it a title, or add an item by hand from inside a folder.
+- **Flexible window**: floating popup, compact window next to the cursor, or a bar docked to any screen edge. Optionally keep the window open after pasting, as a normal window with a taskbar entry.
+- **Encrypted sync** between PCs through any cloud-synced folder (Google Drive, OneDrive, Dropbox desktop clients). Settings, folders and items follow you.
+- **Automatic cleanup** of old history (6 months by default; pinned items and items in folders are kept).
+- **Built-in updates** from GitHub Releases.
+
+## Install
+
+1. Download `WinPaste_x.y.z_x64-setup.exe` from the [latest release](../../releases/latest).
+2. Run it. WinPaste installs for the current user (no administrator rights) and starts in the system tray.
+3. Press `Alt+V` to open it.
+
+Once installed, WinPaste checks for new versions on startup and every few hours, and you can update from **Settings → Updates**.
+
+## Privacy
+
+- Everything is stored locally in a SQLite database on your PC.
+- Copies that password managers flag as sensitive (`ExcludeClipboardContentFromMonitorProcessing`, `Clipboard Viewer Ignore`) are **not** recorded by default. An option lets you capture them anyway.
+- Sync is off by default. When enabled, each device writes an encrypted snapshot (XChaCha20-Poly1305, key derived from your passphrase with Argon2) into the folder you choose. The key is kept on each PC with Windows DPAPI.
+- Capture can be paused at any time.
+
+## Sync
+
+Pick a folder that your cloud client already syncs, choose a passphrase, and enable sync in **Settings**. Repeat on your other PCs with the same folder and passphrase. Changes are merged automatically (the most recent edit wins, deletions are propagated) and a file watcher picks up changes from other devices within seconds.
+
+## Development
+
+Requirements: Node.js, Rust (rustup), Visual Studio Build Tools with the "Desktop development with C++" workload, and WebView2 (included with Windows 11).
+
+```powershell
+cd winpaste
+npm install
+npm run tauri dev        # run in development
+npm run tauri build      # NSIS installer in src-tauri/target/release/bundle/nsis/
+cargo test --manifest-path src-tauri/Cargo.toml
+```
+
+See [HANDOFF.md](HANDOFF.md) for the architecture, key files and known pitfalls.
+
+## Releasing
+
+Releases are built by GitHub Actions and signed so the in-app updater can verify them.
+
+1. Bump the version in `winpaste/src-tauri/tauri.conf.json`, `winpaste/src-tauri/Cargo.toml` and `winpaste/package.json`.
+2. Commit, then push a tag: `git tag v0.2.1 && git push origin v0.2.1`.
+3. The workflow in `.github/workflows/release.yml` builds the installer and publishes the release with `latest.json`.
+
+The repository needs the secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` (generated with `npx tauri signer generate`). Keep the private key out of the repository.
+
+## Roadmap
+
+- Android app (the sync format is designed for it).
+- Direct sync through Google Drive / Microsoft Graph OAuth.
+- Authenticode-signed installer.
