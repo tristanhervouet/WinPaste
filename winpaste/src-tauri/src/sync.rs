@@ -166,8 +166,21 @@ pub fn load_key(app_dir: &Path) -> Option<[u8; 32]> {
 
 // ---------- Fichiers ----------
 
+/// Dossier de synchronisation réel. Si l'utilisateur choisit directement le
+/// dossier `WinPaste-Sync` d'un autre PC (ou un dossier qui contient déjà une
+/// synchro), on le rejoint tel quel au lieu d'imbriquer un second `WinPaste-Sync`.
 fn root_of(dir: &str) -> PathBuf {
-    PathBuf::from(dir).join(FOLDER)
+    // `components()` supprime les séparateurs finaux (« …\WinPaste-Sync\ »).
+    let p: PathBuf = PathBuf::from(dir.trim()).components().collect();
+    let is_named = p
+        .file_name()
+        .map(|n| n.to_string_lossy().eq_ignore_ascii_case(FOLDER))
+        .unwrap_or(false);
+    if is_named || (p.join("meta.json").is_file() && p.join("devices").is_dir()) {
+        p
+    } else {
+        p.join(FOLDER)
+    }
 }
 
 fn atomic_write(path: &Path, bytes: &[u8]) -> Result<(), String> {
@@ -577,7 +590,8 @@ pub fn sync_status(state: tauri::State<Arc<AppState>>) -> Status {
     let rt = state.sync.lock().unwrap();
     Status {
         enabled: s.sync_enabled,
-        dir: s.sync_dir.clone(),
+        // Dossier réellement utilisé (peut différer du dossier choisi).
+        dir: if s.sync_dir.is_empty() { String::new() } else { root_of(&s.sync_dir).to_string_lossy().into_owned() },
         last_sync: rt.last_sync,
         error: rt.error.clone(),
         devices: rt.devices,
@@ -670,6 +684,23 @@ mod tests {
     use crate::settings::Settings;
     use std::sync::atomic::{AtomicBool, AtomicU32};
     use std::sync::Mutex;
+
+    #[test]
+    fn root_of_does_not_nest_the_sync_folder() {
+        // Dossier parent : on ajoute WinPaste-Sync.
+        assert_eq!(root_of(r"C:\cloud"), PathBuf::from(r"C:\cloud").join(FOLDER));
+        // Séparateur final (comme saisi dans les réglages) : même résultat, sans imbrication.
+        assert_eq!(root_of(r"C:\cloud\WinPaste-Sync\"), PathBuf::from(r"C:\cloud\WinPaste-Sync"));
+        // Le dossier WinPaste-Sync lui-même (casse ignorée) est rejoint tel quel.
+        assert_eq!(root_of(r"C:\cloud\WinPaste-Sync"), PathBuf::from(r"C:\cloud\WinPaste-Sync"));
+        assert_eq!(root_of(r"C:\cloud\winpaste-sync"), PathBuf::from(r"C:\cloud\winpaste-sync"));
+        // Un dossier renommé qui contient déjà meta.json + devices est rejoint tel quel.
+        let d = std::env::temp_dir().join(format!("winpaste-root-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(d.join("devices")).unwrap();
+        fs::write(d.join("meta.json"), "{}").unwrap();
+        assert_eq!(root_of(d.to_str().unwrap()), d);
+        fs::remove_dir_all(&d).ok();
+    }
 
     fn device(shared: &Path) -> (Arc<AppState>, [u8; 32]) {
         let dir = std::env::temp_dir().join(format!("winpaste-test-{}", uuid::Uuid::new_v4()));

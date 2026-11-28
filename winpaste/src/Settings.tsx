@@ -376,7 +376,7 @@ export default function Settings({ prefs, t, onClose, onSaved, onDirty }: Props)
           {sync?.enabled ? (
             <>
               <div className="sync-card">
-                <div className="sync-line"><span>{t("sync_folder")}</span><code>{sync.dir}\WinPaste-Sync</code></div>
+                <div className="sync-line"><span>{t("sync_folder")}</span><code>{sync.dir}</code></div>
                 <div className="sync-line">
                   <span>{t("sync_others")}</span>
                   <b>{sync.devices === 0 ? t("sync_none") : sync.devices}</b>
