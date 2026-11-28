@@ -28,6 +28,27 @@ pub struct Settings {
     pub default_paste: String,
     /// auto | fr | en
     pub language: String,
+    /// Affiche dans la fenêtre l'icône On/Off de la capture du presse-papier.
+    pub show_capture_toggle: bool,
+    /// Date de la dernière modification des réglages synchronisés (la plus récente gagne).
+    pub settings_updated_at: i64,
+}
+
+/// Les réglages qui voyagent d'un ordinateur à l'autre. Restent propres à chaque PC :
+/// l'identifiant d'appareil, le dossier de synchronisation et le démarrage avec Windows.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct SyncedSettings {
+    pub layout: String,
+    pub shortcut: String,
+    pub max_items: i64,
+    pub strip_size: u32,
+    pub appearance: String,
+    pub keep_open_after_paste: bool,
+    pub default_paste: String,
+    pub language: String,
+    #[serde(default)]
+    pub show_capture_toggle: bool,
+    pub updated_at: i64,
 }
 
 impl Default for Settings {
@@ -45,6 +66,8 @@ impl Default for Settings {
             keep_open_after_paste: false,
             default_paste: "rich".into(),
             language: "auto".into(),
+            show_capture_toggle: false,
+            settings_updated_at: 0,
         }
     }
 }
@@ -60,6 +83,34 @@ impl Settings {
             s.shortcut = DEFAULT_SHORTCUT.into();
         }
         s
+    }
+
+    pub fn synced(&self) -> SyncedSettings {
+        SyncedSettings {
+            layout: self.layout.clone(),
+            shortcut: self.shortcut.clone(),
+            max_items: self.max_items,
+            strip_size: self.strip_size,
+            appearance: self.appearance.clone(),
+            keep_open_after_paste: self.keep_open_after_paste,
+            default_paste: self.default_paste.clone(),
+            language: self.language.clone(),
+            show_capture_toggle: self.show_capture_toggle,
+            updated_at: self.settings_updated_at,
+        }
+    }
+
+    pub fn apply_synced(&mut self, r: &SyncedSettings) {
+        self.layout = r.layout.clone();
+        self.shortcut = r.shortcut.clone();
+        self.max_items = r.max_items;
+        self.strip_size = r.strip_size;
+        self.appearance = r.appearance.clone();
+        self.keep_open_after_paste = r.keep_open_after_paste;
+        self.default_paste = r.default_paste.clone();
+        self.language = r.language.clone();
+        self.show_capture_toggle = r.show_capture_toggle;
+        self.settings_updated_at = r.updated_at;
     }
 
     pub fn save(&self, path: &Path) -> std::io::Result<()> {

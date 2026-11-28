@@ -272,7 +272,11 @@ fn set_settings(app: AppHandle, state: St, settings: Settings) -> Result<(), Str
     new.device_id = old.device_id.clone();
     new.sync_enabled = old.sync_enabled;
     new.sync_dir = old.sync_dir.clone();
-    let new = new.sanitize();
+    new.settings_updated_at = old.settings_updated_at;
+    let mut new = new.sanitize();
+    if new.synced() != old.synced() {
+        new.settings_updated_at = db::now_ms();
+    }
 
     if new.shortcut != old.shortcut {
         let sc: Shortcut = new.shortcut.parse().map_err(|_| "E:shortcut_invalid".to_string())?;
@@ -303,6 +307,36 @@ fn set_settings(app: AppHandle, state: St, settings: Settings) -> Result<(), Str
     apply_taskbar(&app);
     let _ = app.emit("settings-changed", ());
     Ok(())
+}
+
+/// Applique à chaud des réglages venus d'un autre PC par la synchronisation (déjà enregistrés).
+pub(crate) fn apply_synced_settings(app: &AppHandle, old: &Settings) {
+    let state = app.state::<Arc<AppState>>();
+    let new_shortcut = state.settings.lock().unwrap().shortcut.clone();
+    if new_shortcut != old.shortcut {
+        let gs = app.global_shortcut();
+        if let Ok(old_sc) = old.shortcut.parse::<Shortcut>() {
+            let _ = gs.unregister(old_sc);
+        }
+        let ok = new_shortcut
+            .parse::<Shortcut>()
+            .ok()
+            .filter(|sc| !sc.mods.is_empty())
+            .map(|sc| gs.register(sc).is_ok())
+            .unwrap_or(false);
+        if !ok {
+            // Raccourci indisponible sur ce PC : on garde l'ancien.
+            if let Ok(old_sc) = old.shortcut.parse::<Shortcut>() {
+                let _ = gs.register(old_sc);
+            }
+            let mut s = state.settings.lock().unwrap();
+            s.shortcut = old.shortcut.clone();
+            let _ = s.save(&state.dir.join("settings.json"));
+        }
+    }
+    apply_tray_language(app);
+    apply_taskbar(app);
+    let _ = app.emit("settings-changed", ());
 }
 
 #[tauri::command]

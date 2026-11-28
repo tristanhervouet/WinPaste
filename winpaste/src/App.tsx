@@ -65,6 +65,8 @@ export default function App() {
   const [ov, setOv] = useState<Overview>({ history: 0, pinned: 0, folders: [] });
   const [sel, setSel] = useState(0);
   const [paused, setPaused] = useState(false);
+  const [syncOn, setSyncOn] = useState(false);
+  const [syncing, setSyncing] = useState(false);
   const [editing, setEditing] = useState<Item | null>(null);
   const [picking, setPicking] = useState<Item | null>(null);
   const [newFolder, setNewFolder] = useState<string | null>(null);
@@ -144,7 +146,14 @@ export default function App() {
 
   useEffect(() => {
     invoke<boolean>("is_paused").then(setPaused);
+    const loadSync = () =>
+      invoke<{ enabled: boolean; busy: boolean }>("sync_status").then((st) => {
+        setSyncOn(st.enabled);
+        setSyncing(st.busy);
+      });
+    loadSync();
     const subs = [
+      listen("sync-status", loadSync),
       listen("clipboard-changed", () => refresh()),
       listen<boolean>("paused-changed", (e) => setPaused(e.payload)),
       listen("settings-changed", () => loadSettings()),
@@ -450,16 +459,43 @@ export default function App() {
           )}
         </div>
       )}
-      <button
-        className={`pill ${paused ? "warn" : ""}`}
-        onClick={async () => {
-          await invoke("set_paused", { paused: !paused });
-          setPaused(!paused);
-        }}
-        title={t("pause_tip")}
-      >
-        {paused ? t("paused") : t("capture_active")}
-      </button>
+      {prefs.show_capture_toggle && (
+        <button
+          className={`gear power ${paused ? "off" : "on"}`}
+          onClick={async () => {
+            await invoke("set_paused", { paused: !paused });
+            setPaused(!paused);
+          }}
+          title={paused ? t("capture_off_tip") : t("capture_on_tip")}
+          aria-label={paused ? t("capture_off_tip") : t("capture_on_tip")}
+          aria-pressed={!paused}
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 3v8" />
+            <path d="M6.6 6.6a8 8 0 1 0 10.8 0" />
+          </svg>
+        </button>
+      )}
+      {syncOn && (
+        <button
+          className={`gear ${syncing ? "spin" : ""}`}
+          onClick={() =>
+            invoke("sync_now")
+              .then(() => flash(t("sync_done")))
+              .catch(fail)
+          }
+          disabled={syncing}
+          title={t("sync_btn_tip")}
+          aria-label={t("sync_btn_tip")}
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M20 11a8 8 0 0 0-14.3-4.5L4 8.5" />
+            <path d="M4 4v4.5h4.5" />
+            <path d="M4 13a8 8 0 0 0 14.3 4.5l1.7-2" />
+            <path d="M20 20v-4.5h-4.5" />
+          </svg>
+        </button>
+      )}
       {prefs.keep_open_after_paste && (
         <button className="gear" title={t("minimize")} aria-label={t("minimize")} onClick={() => invoke("minimize_window")}>
           <svg viewBox="0 0 24 24" aria-hidden="true">

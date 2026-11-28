@@ -15,6 +15,7 @@ export type Prefs = {
   keep_open_after_paste: boolean;
   default_paste: "rich" | "plain";
   language: string;
+  show_capture_toggle: boolean;
 };
 
 export const DEFAULT_PREFS: Prefs = {
@@ -27,11 +28,13 @@ export const DEFAULT_PREFS: Prefs = {
   keep_open_after_paste: false,
   default_paste: "rich",
   language: "auto",
+  show_capture_toggle: false,
 };
 
 const EDITABLE: (keyof Prefs)[] = [
   "layout", "shortcut", "autostart", "max_items", "strip_size", "appearance",
   "keep_open_after_paste", "default_paste", "language",
+  "show_capture_toggle",
 ];
 
 type SyncStatus = {
@@ -323,6 +326,16 @@ export default function Settings({ prefs, t, onClose, onSaved, onDirty }: Props)
             />
           </label>
           <p className="hint">{t("keep_open_hint")}</p>
+          <label className="field">
+            <span>{t("show_capture")}</span>
+            <input
+              type="checkbox"
+              className="switch"
+              checked={draft.show_capture_toggle}
+              onChange={(e) => set("show_capture_toggle", e.target.checked)}
+            />
+          </label>
+          <p className="hint">{t("show_capture_hint")}</p>
           <label className="field">
             <span>{t("autostart")}</span>
             <input

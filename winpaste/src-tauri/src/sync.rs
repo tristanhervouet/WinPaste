@@ -6,6 +6,7 @@
 //! ne crée jamais de copies en conflit. En cas de modification des deux côtés,
 //! la plus récente gagne, élément par élément.
 
+use crate::settings::{Settings, SyncedSettings};
 use crate::{clip, db, AppState};
 use argon2::Argon2;
 use base64::Engine;
@@ -18,7 +19,9 @@ use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+use notify::{EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use tauri::{AppHandle, Emitter, Manager};
 
 const FOLDER: &str = "WinPaste-Sync";
@@ -33,6 +36,8 @@ pub struct Runtime {
     pub error: String,
     pub devices: usize,
     pub busy: bool,
+    /// Anciens réglages, quand un autre PC en a imposé de plus récents (à appliquer par l'appelant).
+    pub settings_changed: Option<Settings>,
 }
 
 #[derive(Serialize)]
@@ -78,6 +83,8 @@ struct Snapshot {
     device: String,
     items: Vec<SItem>,
     folders: Vec<SFolder>,
+    #[serde(default)]
+    settings: Option<SyncedSettings>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -197,6 +204,7 @@ fn setup(dir: &str, passphrase: &str) -> Result<[u8; 32], String> {
 // ---------- Instantané local ----------
 
 fn build_snapshot(state: &AppState, device: &str) -> Result<Snapshot, String> {
+    let settings = state.settings.lock().unwrap().synced();
     let conn = state.db.lock().unwrap();
     let mut stmt = conn
         .prepare(
@@ -241,7 +249,7 @@ fn build_snapshot(state: &AppState, device: &str) -> Result<Snapshot, String> {
         .map_err(|e| e.to_string())?
         .collect::<Result<Vec<_>, _>>()
         .map_err(|e| e.to_string())?;
-    Ok(Snapshot { v: 1, device: device.to_string(), items, folders })
+    Ok(Snapshot { v: 1, device: device.to_string(), items, folders, settings: Some(settings) })
 }
 
 fn image_path(state: &AppState, hash: &str) -> PathBuf {
@@ -407,6 +415,26 @@ fn sync_cycle(state: &AppState, key: &[u8; 32]) -> Result<(usize, bool), String>
         tx.commit().map_err(|e| e.to_string())?;
     }
 
+    // 4. Réglages : on adopte ceux de l'appareil qui les a modifiés en dernier.
+    let newest = remotes.iter().filter_map(|r| r.settings.as_ref()).max_by_key(|s| s.updated_at);
+    if let Some(r) = newest {
+        let old = {
+            let mut s = state.settings.lock().unwrap();
+            if r.updated_at > s.settings_updated_at {
+                let old = s.clone();
+                s.apply_synced(r);
+                *s = s.clone().sanitize();
+                let _ = s.save(&state.dir.join("settings.json"));
+                Some(old)
+            } else {
+                None
+            }
+        };
+        if let Some(old) = old {
+            state.sync.lock().unwrap().settings_changed = Some(old);
+        }
+    }
+
     match first_error {
         Some(e) if device_count == 0 => Err(e),
         _ => Ok((device_count, changed)),
@@ -433,7 +461,11 @@ fn run_guarded(app: &AppHandle, state: &Arc<AppState>) -> Result<(), String> {
             rt.devices = devices;
             rt.error.clear();
             rt.last_sync = db::now_ms();
+            let old_settings = rt.settings_changed.take();
             drop(rt);
+            if let Some(old) = old_settings {
+                crate::apply_synced_settings(app, &old);
+            }
             if changed {
                 let _ = app.emit("clipboard-changed", ());
             }
@@ -449,12 +481,78 @@ fn run_guarded(app: &AppHandle, state: &Arc<AppState>) -> Result<(), String> {
     out
 }
 
+/// Mis à `true` par l'observateur de fichiers quand le dossier partagé reçoit une modification
+/// venant d'un autre appareil (le client Drive/OneDrive vient de déposer un fichier).
+static REMOTE_EVENT: AtomicBool = AtomicBool::new(false);
+
+/// Surveille `WinPaste-Sync` pour réagir dès qu'un fichier change, sans attendre le passage régulier.
+fn watch(root: &Path, device: &str) -> Option<RecommendedWatcher> {
+    let own = format!("{device}.wps");
+    let mut w = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
+        let Ok(ev) = res else { return };
+        if matches!(ev.kind, EventKind::Access(_)) {
+            return;
+        }
+        // Nos propres écritures (fichier de l'appareil et son temporaire) ne comptent pas.
+        let foreign = ev.paths.iter().any(|p| {
+            let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            name != own && !name.ends_with(".tmp")
+        });
+        if foreign {
+            REMOTE_EVENT.store(true, Ordering::Relaxed);
+        }
+    })
+    .ok()?;
+    w.watch(root, RecursiveMode::Recursive).ok()?;
+    Some(w)
+}
+
+fn local_changes(state: &AppState) -> u64 {
+    state.db.lock().unwrap().total_changes()
+}
+
+/// Boucle de synchronisation : réagit aux modifications locales (envoi après ~2 s),
+/// aux fichiers déposés par l'autre PC (réception après ~1 s) et, au minimum, toutes les 30 s.
 pub fn start_loop(app: AppHandle, state: Arc<AppState>) {
-    std::thread::spawn(move || loop {
-        std::thread::sleep(Duration::from_secs(30));
-        let enabled = state.settings.lock().unwrap().sync_enabled;
-        if enabled {
-            let _ = run_guarded(&app, &state);
+    std::thread::spawn(move || {
+        let mut watcher: Option<(PathBuf, RecommendedWatcher)> = None;
+        let mut seen = local_changes(&state);
+        let mut due: Option<Instant> = None;
+        let mut last_run = Instant::now();
+        loop {
+            std::thread::sleep(Duration::from_millis(500));
+            let (enabled, dir, device) = {
+                let s = state.settings.lock().unwrap();
+                (s.sync_enabled, s.sync_dir.clone(), s.device_id.clone())
+            };
+            if !enabled {
+                watcher = None;
+                due = None;
+                REMOTE_EVENT.store(false, Ordering::Relaxed);
+                seen = local_changes(&state);
+                continue;
+            }
+            let root = root_of(&dir);
+            if watcher.as_ref().map(|(p, _)| p != &root).unwrap_or(true) && root.join("meta.json").exists() {
+                watcher = watch(&root, &device).map(|w| (root.clone(), w));
+            }
+
+            let now = Instant::now();
+            let changes = local_changes(&state);
+            if changes != seen {
+                seen = changes;
+                due = due.or(Some(now + Duration::from_secs(2)));
+            }
+            if REMOTE_EVENT.swap(false, Ordering::Relaxed) {
+                let soon = now + Duration::from_secs(1);
+                due = Some(due.map_or(soon, |d| d.min(soon)));
+            }
+            if due.is_some_and(|d| now >= d) || last_run.elapsed() >= Duration::from_secs(30) {
+                due = None;
+                last_run = Instant::now();
+                seen = local_changes(&state);
+                let _ = run_guarded(&app, &state);
+            }
         }
     });
 }
@@ -667,6 +765,58 @@ mod tests {
         sync_cycle(&b, &kb).unwrap();
         let html: String = b.db.lock().unwrap().query_row("SELECT html FROM items", [], |r| r.get(0)).unwrap();
         assert_eq!(html, "<b>Bonjour</b>");
+    }
+
+    #[test]
+    fn settings_follow_the_most_recent_change() {
+        let shared = std::env::temp_dir().join(format!("winpaste-shared-{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&shared).unwrap();
+        let (a, ka) = device(&shared);
+        let (b, kb) = device(&shared);
+        let b_id = b.settings.lock().unwrap().device_id.clone();
+
+        // A modifie sa configuration : B la reprend, sans toucher à ses réglages propres.
+        {
+            let mut s = a.settings.lock().unwrap();
+            s.layout = "bottom".into();
+            s.shortcut = "Alt+C".into();
+            s.autostart = true;
+            s.settings_updated_at = 1000;
+        }
+        sync_cycle(&a, &ka).unwrap();
+        sync_cycle(&b, &kb).unwrap();
+        {
+            let s = b.settings.lock().unwrap();
+            assert_eq!(s.layout, "bottom");
+            assert_eq!(s.shortcut, "Alt+C");
+            assert_eq!(s.settings_updated_at, 1000);
+            assert!(!s.autostart, "le démarrage avec Windows reste propre à chaque PC");
+            assert_eq!(s.device_id, b_id);
+            assert!(s.sync_enabled);
+        }
+        assert!(b.sync.lock().unwrap().settings_changed.is_some());
+
+        // Une modification plus ancienne ne l'emporte pas.
+        {
+            let mut s = a.settings.lock().unwrap();
+            s.layout = "top".into();
+            s.settings_updated_at = 500;
+        }
+        sync_cycle(&a, &ka).unwrap();
+        sync_cycle(&b, &kb).unwrap();
+        assert_eq!(b.settings.lock().unwrap().layout, "bottom");
+
+        // B modifie ensuite : A suit.
+        {
+            let mut s = b.settings.lock().unwrap();
+            s.appearance = "dark".into();
+            s.settings_updated_at = 2000;
+        }
+        sync_cycle(&b, &kb).unwrap();
+        sync_cycle(&a, &ka).unwrap();
+        let s = a.settings.lock().unwrap();
+        assert_eq!(s.appearance, "dark");
+        assert_eq!(s.layout, "bottom");
     }
 
     #[test]
