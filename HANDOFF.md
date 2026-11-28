@@ -44,7 +44,7 @@ La première compilation Rust est longue (plusieurs minutes).
 
 ## Comportements à connaître
 
-- Raccourci global par défaut : `Alt+Shift+V` (modifiable dans les réglages).
+- Raccourci global par défaut : `Alt+V` (modifiable dans les réglages).
 - Dispositions : popup (fenêtre redimensionnable et déplaçable, taille mémorisée jusqu'à la fermeture de l'app), compact (près du curseur), et barres en bas, en haut, à gauche ou à droite.
 - La fenêtre se masque à la perte de focus, sauf pendant la première exécution, pendant l'ouverture des réglages, avec `hold_open`, ou si l'option « garder la fenêtre affichée après collage » est active. Dans ce dernier cas l'app apparaît dans la barre des tâches et peut être réduite.
 - Actions sur un élément : Coller, Coller en texte brut, Épingler, Supprimer. « Ranger » et « Modifier » sont dans le clic droit.

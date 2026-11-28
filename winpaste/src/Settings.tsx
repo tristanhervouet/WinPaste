@@ -19,7 +19,7 @@ export type Prefs = {
 
 export const DEFAULT_PREFS: Prefs = {
   layout: "popup",
-  shortcut: "Alt+Shift+V",
+  shortcut: "Alt+V",
   autostart: false,
   max_items: 1000,
   strip_size: 340,

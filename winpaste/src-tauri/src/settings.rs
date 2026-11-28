@@ -2,8 +2,8 @@ use serde::{Deserialize, Serialize};
 use std::path::Path;
 
 /// Ctrl+Maj+V est déjà « coller en texte brut » dans la plupart des applications.
-pub const DEFAULT_SHORTCUT: &str = "Alt+Shift+V";
-const OLD_DEFAULT_SHORTCUT: &str = "Ctrl+Shift+V";
+pub const DEFAULT_SHORTCUT: &str = "Alt+V";
+const OLD_DEFAULT_SHORTCUTS: [&str; 2] = ["Ctrl+Shift+V", "Alt+Shift+V"];
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(default)]
@@ -55,8 +55,8 @@ impl Settings {
             .ok()
             .and_then(|s| serde_json::from_str(&s).ok())
             .unwrap_or_default();
-        // Migration : l'ancien raccourci par défaut entrait en conflit avec le collage en texte brut.
-        if s.shortcut == OLD_DEFAULT_SHORTCUT {
+        // Migration : les anciens raccourcis par défaut (Ctrl+Maj+V, en conflit avec le collage en texte brut, puis Alt+Maj+V) passent à Alt+V.
+        if OLD_DEFAULT_SHORTCUTS.contains(&s.shortcut.as_str()) {
             s.shortcut = DEFAULT_SHORTCUT.into();
         }
         s
