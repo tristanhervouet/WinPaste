@@ -2,7 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
+import { getVersion } from "@tauri-apps/api/app";
 import { LANGUAGES, errorText, type TFn } from "./i18n";
+import { checkForUpdate, pendingUpdate } from "./updater";
 
 export type Layout = "popup" | "compact" | "bottom" | "top" | "left" | "right";
 export type Prefs = {
@@ -84,6 +86,39 @@ export default function Settings({ prefs, t, onClose, onSaved, onDirty }: Props)
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [cleared, setCleared] = useState(false);
+  const [version, setVersion] = useState("");
+  const [upd, setUpd] = useState<"idle" | "checking" | "uptodate" | "available" | "installing" | "error">(
+    pendingUpdate() ? "available" : "idle",
+  );
+  const [updVersion, setUpdVersion] = useState(pendingUpdate()?.version ?? "");
+  const [updError, setUpdError] = useState("");
+  useEffect(() => {
+    getVersion().then(setVersion).catch(() => {});
+  }, []);
+  const checkUpdate = async () => {
+    setUpd("checking");
+    setUpdError("");
+    try {
+      const u = await checkForUpdate();
+      setUpdVersion(u?.version ?? "");
+      setUpd(u ? "available" : "uptodate");
+    } catch (e) {
+      setUpdError(String(e));
+      setUpd("error");
+    }
+  };
+  const installUpdate = async () => {
+    const u = pendingUpdate();
+    if (!u) return;
+    setUpd("installing");
+    try {
+      await u.downloadAndInstall();
+      await invoke("restart_app");
+    } catch (e) {
+      setUpdError(String(e));
+      setUpd("error");
+    }
+  };
   const [confirmExit, setConfirmExit] = useState(false);
   const [savedToast, setSavedToast] = useState(false);
 
@@ -480,6 +515,26 @@ export default function Settings({ prefs, t, onClose, onSaved, onDirty }: Props)
               </div>
             </>
           )}
+        </section>
+
+        <section>
+          <h3>{t("update_title")}</h3>
+          <p className="hint">{t("update_version", { v: version })}</p>
+          {upd === "uptodate" && <p className="hint">{t("update_none")}</p>}
+          {upd === "available" && <p className="hint">{t("update_available", { v: updVersion })}</p>}
+          {upd === "installing" && <p className="hint">{t("update_installing")}</p>}
+          {upd === "error" && <p className="error-line">{t("update_error")} {updError}</p>}
+          <div className="row start">
+            {upd === "available" || upd === "installing" ? (
+              <button className="btn" onClick={installUpdate} disabled={upd === "installing"}>
+                {t("update_install")}
+              </button>
+            ) : (
+              <button className="btn ghost" onClick={checkUpdate} disabled={upd === "checking"}>
+                {upd === "checking" ? t("update_checking") : t("update_check")}
+              </button>
+            )}
+          </div>
         </section>
       </div>
 

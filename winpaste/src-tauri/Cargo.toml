@@ -1,6 +1,6 @@
 [package]
 name = "winpaste"
-version = "0.1.0"
+version = "0.2.0"
 description = "A Tauri App"
 authors = ["you"]
 edition = "2024"
@@ -38,6 +38,7 @@ chacha20poly1305 = "0.11.0"
 getrandom = "0.4.3"
 tauri-plugin-single-instance = "2.5.5"
 notify = "8"
+tauri-plugin-updater = "2.14.1"
 
 
 # Read the optimization guideline for more details: https://tauri.app/concept/size/#cargo-configuration

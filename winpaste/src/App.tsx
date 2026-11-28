@@ -3,6 +3,7 @@ import { invoke, convertFileSrc } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import Settings, { Prefs, DEFAULT_PREFS } from "./Settings";
 import Editor from "./Editor";
+import { checkForUpdate } from "./updater";
 import { errorText, makeT } from "./i18n";
 
 type Item = {
@@ -216,10 +217,33 @@ export default function App() {
       ?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [sel, items]);
 
-  const flash = (m: string) => {
+  const flash = (m: string, ms = 1600) => {
     setToast(m);
-    window.setTimeout(() => setToast(""), 1600);
+    window.setTimeout(() => setToast(""), ms);
   };
+
+  // Vérifie les mises à jour au démarrage puis toutes les 6 h ; la mise à jour se lance depuis les réglages.
+  useEffect(() => {
+    let told = "";
+    const run = async () => {
+      try {
+        const u = await checkForUpdate();
+        if (u && u.version !== told) {
+          told = u.version;
+          flash(t("update_available", { v: u.version }), 6000);
+        }
+      } catch {
+        /* hors ligne ou dépôt injoignable : on réessaiera plus tard */
+      }
+    };
+    const first = window.setTimeout(run, 15_000);
+    const every = window.setInterval(run, 6 * 3600 * 1000);
+    return () => {
+      window.clearTimeout(first);
+      window.clearInterval(every);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const fail = (e: unknown) => flash(errorText(t, e));
 

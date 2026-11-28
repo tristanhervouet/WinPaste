@@ -1,0 +1,39 @@
+name: Release
+
+# Publie une nouvelle version quand on pousse un tag de la forme v0.2.0.
+# L'installateur signé et latest.json (lu par la mise à jour intégrée) sont joints à la release.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: winpaste/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: winpaste/src-tauri
+      - run: npm ci
+        working-directory: winpaste
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        with:
+          projectPath: winpaste
+          tagName: ${{ github.ref_name }}
+          releaseName: WinPaste ${{ github.ref_name }}
+          releaseBody: Installez WinPaste-setup.exe, ou laissez la mise à jour intégrée (Réglages > Mises à jour) le faire.
+          releaseDraft: false
+          prerelease: false

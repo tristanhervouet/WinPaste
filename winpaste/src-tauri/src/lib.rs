@@ -486,6 +486,12 @@ pub(crate) fn apply_synced_settings(app: &AppHandle, old: &Settings) {
     let _ = app.emit("settings-changed", ());
 }
 
+/// Relance l'application après l'installation d'une mise à jour.
+#[tauri::command]
+fn restart_app(app: AppHandle) {
+    app.restart();
+}
+
 #[tauri::command]
 fn ack_interaction(state: St) {
     state.first_run.store(false, Ordering::Relaxed);
@@ -652,6 +658,7 @@ pub fn run() {
         }))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
             None,
@@ -775,7 +782,7 @@ pub fn run() {
             list_items, overview, paste_item, toggle_pin, delete_item, get_item_html,
             update_item, set_item_title, add_item, move_item, create_folder, move_folder, rename_folder, set_folder_color, delete_folder,
             clear_history, set_paused, is_paused, hide_window, get_settings, set_settings,
-            set_capturing, set_hold_open, set_window_mode, ack_interaction, minimize_window,
+            set_capturing, set_hold_open, set_window_mode, ack_interaction, minimize_window, restart_app,
             sync::sync_status, sync::sync_enable, sync::sync_disable, sync::sync_now,
             sync::suggest_sync_dirs
         ])
