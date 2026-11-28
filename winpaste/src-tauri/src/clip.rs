@@ -86,7 +86,7 @@ pub fn thumb_data_url(rgba: &[u8], w: u32, h: u32) -> Option<String> {
 }
 
 fn capture(app: &AppHandle, state: &AppState) {
-    if is_excluded() {
+    if !state.settings.lock().unwrap().capture_protected && is_excluded() {
         return;
     }
     let mut cb = match arboard::Clipboard::new() {
@@ -193,10 +193,33 @@ fn finish(app: &AppHandle, state: &AppState, conn: &rusqlite::Connection) {
             let _ = std::fs::remove_file(state.dir.join("images").join(format!("{hash}.png")));
         }
     }
+    clean_old(state, conn);
     let _ = app.emit("clipboard-changed", ());
 }
 
+/// Nettoyage automatique : supprime l'historique plus ancien que le délai choisi.
+fn clean_old(state: &AppState, conn: &rusqlite::Connection) {
+    let months = state.settings.lock().unwrap().auto_clean_months;
+    if let Ok(images) = db::prune_older(conn, months) {
+        for hash in images {
+            let _ = std::fs::remove_file(state.dir.join("images").join(format!("{hash}.png")));
+        }
+    }
+}
+
 pub fn start_listener(app: AppHandle, state: Arc<AppState>) {
+    // Nettoyage au démarrage puis toutes les heures.
+    {
+        let (app, state) = (app.clone(), state.clone());
+        std::thread::spawn(move || loop {
+            {
+                let conn = state.db.lock().unwrap();
+                clean_old(&state, &conn);
+            }
+            let _ = app.emit("clipboard-changed", ());
+            std::thread::sleep(Duration::from_secs(3600));
+        });
+    }
     std::thread::spawn(move || {
         let mut last = clipboard_win::seq_num().map(|n| n.get()).unwrap_or(0);
         loop {

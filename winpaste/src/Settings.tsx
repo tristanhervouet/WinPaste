@@ -16,6 +16,8 @@ export type Prefs = {
   default_paste: "rich" | "plain";
   language: string;
   show_capture_toggle: boolean;
+  capture_protected: boolean;
+  auto_clean_months: number;
 };
 
 export const DEFAULT_PREFS: Prefs = {
@@ -29,12 +31,14 @@ export const DEFAULT_PREFS: Prefs = {
   default_paste: "rich",
   language: "auto",
   show_capture_toggle: false,
+  capture_protected: false,
+  auto_clean_months: 6,
 };
 
 const EDITABLE: (keyof Prefs)[] = [
   "layout", "shortcut", "autostart", "max_items", "strip_size", "appearance",
   "keep_open_after_paste", "default_paste", "language",
-  "show_capture_toggle",
+  "show_capture_toggle", "capture_protected", "auto_clean_months",
 ];
 
 type SyncStatus = {
@@ -356,6 +360,30 @@ export default function Settings({ prefs, t, onClose, onSaved, onDirty }: Props)
               onChange={(e) => set("max_items", Number(e.target.value))}
             />
           </label>
+          <label className="field">
+            <span>{t("auto_clean")}</span>
+            <select
+              value={draft.auto_clean_months}
+              onChange={(e) => set("auto_clean_months", Number(e.target.value))}
+            >
+              {[0, 1, 3, 6, 12, 24].map((m) => (
+                <option key={m} value={m}>
+                  {m === 0 ? t("auto_clean_never") : t("auto_clean_months", { n: m })}
+                </option>
+              ))}
+            </select>
+          </label>
+          <p className="hint">{t("auto_clean_hint")}</p>
+          <label className="field">
+            <span>{t("capture_protected")}</span>
+            <input
+              type="checkbox"
+              className="switch"
+              checked={draft.capture_protected}
+              onChange={(e) => set("capture_protected", e.target.checked)}
+            />
+          </label>
+          <p className="hint">{t("capture_protected_hint")}</p>
           <div className="field">
             <span>{t("history_label")}</span>
             <button

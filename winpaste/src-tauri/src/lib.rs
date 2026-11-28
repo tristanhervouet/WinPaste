@@ -510,12 +510,14 @@ fn minimize_window(app: AppHandle) {
     }
 }
 
-/// La fenêtre n'apparaît dans la barre des tâches que si elle reste affichée après un collage :
-/// c'est ce qui permet alors de la réduire et de la rouvrir.
+/// Si la fenêtre reste affichée après un collage, elle se comporte comme une fenêtre normale :
+/// présente dans la barre des tâches (pour la réduire et la rouvrir) et pouvant passer derrière
+/// les autres. Sinon elle reste au premier plan, hors de la barre des tâches.
 fn apply_taskbar(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
         let keep = app.state::<Arc<AppState>>().settings.lock().unwrap().keep_open_after_paste;
         let _ = w.set_skip_taskbar(!keep);
+        let _ = w.set_always_on_top(!keep);
     }
 }
 

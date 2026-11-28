@@ -182,6 +182,31 @@ pub fn prune(conn: &Connection, keep: i64) -> rusqlite::Result<Vec<String>> {
     Ok(images)
 }
 
+/// Supprime (logiquement) l'historique plus vieux que `months` mois. Les éléments épinglés
+/// ou rangés dans un dossier sont conservés. Renvoie les hachages d'images à effacer.
+pub fn prune_older(conn: &Connection, months: u32) -> rusqlite::Result<Vec<String>> {
+    if months == 0 {
+        return Ok(vec![]);
+    }
+    let limit = now_ms() - months as i64 * 30 * 24 * 3600 * 1000;
+    let mut stmt = conn.prepare(
+        "SELECT id, kind, hash FROM items
+         WHERE deleted=0 AND pinned=0 AND folder_id IS NULL AND created_at<?1",
+    )?;
+    let rows: Vec<(String, String, String)> = stmt
+        .query_map(params![limit], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+        .collect::<Result<_, _>>()?;
+    let now = now_ms();
+    let mut images = vec![];
+    for (id, kind, hash) in rows {
+        conn.execute("UPDATE items SET deleted=1, updated_at=?2 WHERE id=?1", params![id, now])?;
+        if kind == "image" {
+            images.push(hash);
+        }
+    }
+    Ok(images)
+}
+
 /// Sans synchronisation, les éléments supprimés depuis plus de 30 jours
 /// n'ont plus besoin d'être gardés.
 pub fn purge_deleted(conn: &Connection) -> rusqlite::Result<()> {
@@ -355,6 +380,31 @@ mod tests {
         // Une seconde ouverture ne doit pas échouer (colonne déjà présente).
         drop(conn);
         assert!(open(&path).is_ok());
+    }
+
+    #[test]
+    fn auto_clean_spares_pinned_and_foldered_items() {
+        let path = std::env::temp_dir().join(format!("winpaste-clean-{}.db", uuid::Uuid::new_v4()));
+        let conn = open(&path).unwrap();
+        let old = now_ms() - 7 * 30 * 24 * 3600 * 1000;
+        let ins = |id: &str, pinned: i64, folder: Option<&str>, t: i64| {
+            conn.execute(
+                "INSERT INTO items(id,kind,text,hash,created_at,updated_at,pinned,folder_id) VALUES(?1,'text',?1,?1,?2,?2,?3,?4)",
+                params![id, t, pinned, folder],
+            )
+            .unwrap();
+        };
+        ins("old", 0, None, old);
+        ins("pinned", 1, None, old);
+        ins("foldered", 0, Some("f"), old);
+        ins("recent", 0, None, now_ms());
+        assert_eq!(prune_older(&conn, 0).unwrap().len(), 0);
+        prune_older(&conn, 6).unwrap();
+        let ids: Vec<String> = list_items(&conn, "", "history", 10).unwrap().into_iter().map(|i| i.id).collect();
+        assert!(!ids.contains(&"old".to_string()));
+        for keep in ["pinned", "foldered", "recent"] {
+            assert!(ids.contains(&keep.to_string()), "{keep}");
+        }
     }
 
     #[test]
