@@ -1,0 +1,36 @@
+//! Textes du côté Rust (menu de la zone de notification). Le reste de
+//! l'interface est traduit dans `src/i18n.ts`.
+
+/// Résout le réglage de langue ("auto", "fr", "en") en une langue prise en charge.
+pub fn resolve(setting: &str) -> &'static str {
+    match setting {
+        "fr" => "fr",
+        "en" => "en",
+        _ => system_language(),
+    }
+}
+
+/// Langue d'affichage de Windows : français si c'est le cas, anglais sinon.
+fn system_language() -> &'static str {
+    use windows::Win32::Globalization::GetUserDefaultUILanguage;
+    let id = unsafe { GetUserDefaultUILanguage() };
+    if id & 0x3ff == 0x0c {
+        "fr"
+    } else {
+        "en"
+    }
+}
+
+pub struct TrayText {
+    pub show: &'static str,
+    pub pause: &'static str,
+    pub quit: &'static str,
+}
+
+pub fn tray(lang: &str) -> TrayText {
+    if lang == "fr" {
+        TrayText { show: "Ouvrir WinPaste", pause: "Mettre en pause", quit: "Quitter" }
+    } else {
+        TrayText { show: "Open WinPaste", pause: "Pause capture", quit: "Quit" }
+    }
+}

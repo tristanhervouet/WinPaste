@@ -1,0 +1,28 @@
+<svg viewBox="0 0 256 256" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="a-bg" x1="20" y1="10" x2="236" y2="246" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#2DD4BF"/><stop offset="1" stop-color="#0B5E57"/>
+    </linearGradient>
+    <radialGradient id="a-glow" cx="64" cy="44" r="170" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFB59E" stop-opacity=".8"/><stop offset="1" stop-color="#FFB59E" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="a-sheen" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff" stop-opacity=".3"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="a-board" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#D7F1EC"/>
+    </linearGradient>
+    <filter id="a-sh" x="-25%" y="-20%" width="150%" height="160%">
+      <feDropShadow dx="0" dy="9" stdDeviation="8" flood-color="#032B27" flood-opacity=".38"/>
+    </filter>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="58" fill="url(#a-bg)"/>
+  <rect x="8" y="8" width="240" height="240" rx="58" fill="url(#a-glow)"/>
+  <rect x="8" y="8" width="240" height="240" rx="58" fill="url(#a-sheen)"/>
+  <g filter="url(#a-sh)"><rect x="62" y="54" width="132" height="166" rx="22" fill="url(#a-board)"/></g>
+  <rect x="98" y="38" width="60" height="36" rx="15" fill="#0E3F3B"/>
+  <circle cx="128" cy="57" r="7.5" fill="#9BE7D4"/>
+  <rect x="84" y="104" width="88" height="11" rx="5.5" fill="#0F766E"/>
+  <rect x="84" y="132" width="88" height="11" rx="5.5" fill="#8FD3C8"/>
+  <rect x="84" y="160" width="56" height="11" rx="5.5" fill="#8FD3C8"/>
+</svg>

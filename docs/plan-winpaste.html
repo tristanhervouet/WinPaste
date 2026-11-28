@@ -1,0 +1,602 @@
+<title>Plan WinPaste</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;700&family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&display=swap">
+<style>
+/* Layout : document de planification sur une colonne de lecture, sections larges pour le schéma, le planning et les kits */
+:root{
+  --bg:#F7F8FB; --surface:#FFFFFF; --fg:#151821; --muted:#5B6275; --line:#E1E4EC;
+  --accent:#3451D1; --accent-soft:#E8ECFC; --warn:#B45309; --warn-soft:#FEF3E2; --ok:#0F7A4F; --ok-soft:#E3F5EC;
+  --f-display:"Space Grotesk",system-ui,sans-serif; --f-body:"Inter",system-ui,-apple-system,"Segoe UI",sans-serif; --f-mono:"Geist Mono",ui-monospace,Consolas,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#0F1117; --surface:#171A22; --fg:#E7E9F0; --muted:#9AA1B4; --line:#2A2F3B;
+  --accent:#8EA2FF; --accent-soft:#1E2544; --warn:#F2B35E; --warn-soft:#2E2414; --ok:#5FD3A0; --ok-soft:#132A20; color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#0F1117; --surface:#171A22; --fg:#E7E9F0; --muted:#9AA1B4; --line:#2A2F3B;
+  --accent:#8EA2FF; --accent-soft:#1E2544; --warn:#F2B35E; --warn-soft:#2E2414; --ok:#5FD3A0; --ok-soft:#132A20; color-scheme:dark}
+
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--fg);font-family:var(--f-body);font-size:15.5px;line-height:1.6;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:0 64px}
+.wrap{max-width:1080px;margin:0 auto;display:flex;flex-direction:column;gap:56px}
+.read{max-width:720px}
+h1,h2,h3{font-family:var(--f-display);text-wrap:balance;line-height:1.15;margin:0}
+h1{font-size:clamp(2rem,5vw,3rem);letter-spacing:-.02em}
+h2{font-size:1.65rem;letter-spacing:-.01em}
+h3{font-size:1.1rem}
+p{margin:0}
+a{color:var(--accent)}
+code,.mono{font-family:var(--f-mono);font-size:.88em}
+code{background:var(--accent-soft);padding:1px 5px;border-radius:4px}
+.eyebrow{font-size:.75rem;letter-spacing:.09em;text-transform:uppercase;color:var(--muted);font-weight:600}
+section{display:flex;flex-direction:column;gap:20px}
+.lead{font-size:1.12rem;color:var(--muted);max-width:680px}
+
+header.top{padding-top:48px;display:flex;flex-direction:column;gap:16px}
+.facts{display:flex;flex-wrap:wrap;gap:10px;margin-top:6px}
+.fact{border:1px solid var(--line);background:var(--surface);border-radius:999px;padding:6px 14px;font-size:.86rem}
+.fact b{font-weight:600}
+
+/* Grilles */
+.grid{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(240px,1fr))}
+.grid > *{min-width:0}
+.panel{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:18px 20px;display:flex;flex-direction:column;gap:10px}
+.panel ul{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:4px}
+.panel li{font-size:.93rem}
+.tag{display:inline-block;font-size:.72rem;font-weight:600;letter-spacing:.04em;text-transform:uppercase;padding:2px 8px;border-radius:999px;background:var(--accent-soft);color:var(--accent);width:max-content}
+.tag.later{background:var(--warn-soft);color:var(--warn)}
+
+/* Tableaux */
+.tbl{overflow-x:auto;border:1px solid var(--line);border-radius:12px;background:var(--surface)}
+table{border-collapse:collapse;width:100%;min-width:640px;font-size:.92rem}
+th,td{text-align:left;padding:11px 14px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:.75rem;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);font-weight:600}
+tr:last-child td{border-bottom:0}
+td.pick{background:var(--ok-soft)}
+.yes{color:var(--ok);font-weight:600}.mid{color:var(--warn);font-weight:600}
+
+/* Schéma */
+.diagram{overflow-x:auto;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:16px}
+.diagram svg{display:block;min-width:720px;width:100%;height:auto}
+.d-box{fill:var(--bg);stroke:var(--line);stroke-width:1.5}
+.d-cloud{fill:var(--accent-soft);stroke:var(--accent);stroke-width:1.5}
+.d-sub{fill:var(--surface);stroke:var(--line)}
+.d-t{fill:var(--fg);font-family:var(--f-display);font-weight:600;font-size:14px}
+.d-s{fill:var(--fg);font-family:var(--f-body);font-size:11.5px}
+.d-m{fill:var(--muted);font-family:var(--f-mono);font-size:10.5px}
+.d-a{stroke:var(--accent);stroke-width:1.8;fill:none}
+.d-ah{fill:var(--accent)}
+
+/* Planning */
+.gantt{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:18px 20px;display:flex;flex-direction:column;gap:10px;overflow-x:auto}
+.g-row{display:grid;grid-template-columns:190px 1fr;gap:14px;align-items:center;min-width:620px}
+.g-label{font-size:.9rem;font-weight:500}
+.g-track{position:relative;height:22px;background:repeating-linear-gradient(90deg,transparent 0 calc(10% - 1px),var(--line) calc(10% - 1px) 10%);border-radius:4px}
+.g-bar{position:absolute;top:3px;bottom:3px;border-radius:4px;background:var(--accent);color:var(--surface);font-size:.7rem;font-family:var(--f-mono);display:flex;align-items:center;padding-left:6px;white-space:nowrap}
+.g-bar.later{background:var(--warn)}
+.g-scale{display:grid;grid-template-columns:190px 1fr;gap:14px;min-width:620px}
+.g-ticks{display:flex;justify-content:space-between;font-family:var(--f-mono);font-size:.7rem;color:var(--muted);font-variant-numeric:tabular-nums}
+
+.phases{display:flex;flex-direction:column;gap:12px}
+.phase{display:grid;grid-template-columns:56px 1fr;gap:16px;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:18px 20px}
+.phase .n{font-family:var(--f-display);font-size:1.6rem;font-weight:700;color:var(--accent);line-height:1}
+.phase .body{display:flex;flex-direction:column;gap:8px;min-width:0}
+.phase .head{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:baseline}
+.phase .dur{font-family:var(--f-mono);font-size:.8rem;color:var(--muted)}
+.phase ul{margin:0;padding-left:18px;columns:2 260px;column-gap:28px}
+.phase li{font-size:.92rem;break-inside:avoid;margin-bottom:3px}
+.phase .done{font-size:.88rem;color:var(--muted)}
+.phase .done b{color:var(--fg);font-weight:600}
+
+.callout{border-radius:12px;padding:16px 20px;background:var(--warn-soft);border:1px solid color-mix(in srgb,var(--warn) 30%,transparent);display:flex;flex-direction:column;gap:6px}
+.callout h3{color:var(--warn);font-size:1rem}
+
+/* ===== Kits de design ===== */
+.kits{display:flex;flex-direction:column;gap:28px}
+.kit{background:var(--surface);border:1px solid var(--line);border-radius:16px;overflow:hidden;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr)}
+.kit-info{padding:24px;display:flex;flex-direction:column;gap:14px;min-width:0}
+.kit-info h3{font-size:1.4rem}
+.kit-info .mood{color:var(--muted)}
+.sw{display:flex;gap:8px;flex-wrap:wrap}
+.sw span{display:flex;flex-direction:column;gap:4px;font-family:var(--f-mono);font-size:.66rem;color:var(--muted)}
+.sw i{display:block;width:44px;height:32px;border-radius:8px;border:1px solid var(--line)}
+.kv{display:grid;grid-template-columns:96px 1fr;gap:6px 12px;font-size:.88rem}
+.kv dt{color:var(--muted)}
+.kv dd{margin:0}
+.pc{display:grid;grid-template-columns:1fr 1fr;gap:12px;font-size:.86rem}
+.pc b{display:block;font-size:.72rem;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin-bottom:2px}
+.kit-stage{padding:28px;display:flex;align-items:center;justify-content:center;min-width:0}
+.badge-rec{background:var(--ok-soft);color:var(--ok)}
+
+/* maquette commune */
+.mock{width:100%;max-width:520px;font-family:var(--k-font);background:var(--k-bg);color:var(--k-fg);border-radius:var(--k-r);overflow:hidden;border:var(--k-border);box-shadow:var(--k-shadow);font-size:12.5px;line-height:1.4}
+.m-top{display:flex;gap:10px;align-items:center;padding:12px;border-bottom:1px solid var(--k-line)}
+.m-search{flex:1;display:flex;align-items:center;gap:8px;background:var(--k-field);border-radius:var(--k-r2);padding:8px 10px;color:var(--k-muted);border:var(--k-field-border,0)}
+.m-search svg{width:14px;height:14px;flex:none;stroke:currentColor;fill:none;stroke-width:2}
+.m-kbd{font-family:var(--k-mono);font-size:10.5px;padding:3px 7px;border-radius:5px;background:var(--k-kbd-bg);color:var(--k-kbd-fg);white-space:nowrap}
+.m-body{display:grid;grid-template-columns:132px 1fr;min-height:300px}
+.m-side{padding:10px 8px;border-right:1px solid var(--k-line);display:flex;flex-direction:column;gap:2px}
+.m-h{font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--k-muted);padding:8px 8px 4px}
+.m-nav{padding:6px 8px;border-radius:var(--k-r3);display:flex;justify-content:space-between;gap:6px}
+.m-nav em{font-style:normal;color:var(--k-muted);font-family:var(--k-mono);font-size:10.5px}
+.m-nav.on{background:var(--k-sel);color:var(--k-selfg)}
+.m-nav.on em{color:inherit;opacity:.8}
+.m-dot{display:inline-block;width:8px;height:8px;border-radius:3px;margin-right:6px;vertical-align:0}
+.m-list{padding:8px;display:flex;flex-direction:column;gap:var(--k-gap,2px);min-width:0}
+.m-clip{display:grid;grid-template-columns:30px minmax(0,1fr);gap:10px;padding:8px;border-radius:var(--k-r2);align-items:center;background:var(--k-clip-bg,transparent);border:var(--k-clip-border,0)}
+.m-clip.on{background:var(--k-sel-soft);box-shadow:var(--k-sel-ring,none)}
+.m-ico{width:30px;height:30px;border-radius:var(--k-r3);display:grid;place-items:center;font-family:var(--k-mono);font-size:10px;font-weight:600;background:var(--k-ico-bg);color:var(--k-ico-fg)}
+.m-txt{min-width:0}
+.m-main{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.m-main.code{font-family:var(--k-mono);font-size:11.5px}
+.m-meta{color:var(--k-muted);font-size:10.5px;font-family:var(--k-meta-font,inherit);display:flex;gap:8px;margin-top:2px;white-space:nowrap;overflow:hidden}
+.m-thumb{width:30px;height:30px;border-radius:var(--k-r3);background:linear-gradient(135deg,#7AA7FF,#B9F2D9 60%,#FFD39A)}
+.m-foot{display:flex;gap:14px;padding:8px 12px;border-top:1px solid var(--k-line);color:var(--k-muted);font-size:10.5px;flex-wrap:wrap}
+.m-foot b{font-family:var(--k-mono);font-weight:500;color:var(--k-fg)}
+
+/* Kit 1 : Mica */
+.stage-mica{background:radial-gradient(120% 90% at 20% 10%,#9CC3FF 0,#3E7BE0 38%,#1B3F94 70%,#0E214F 100%)}
+.k-mica{--k-font:"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;--k-mono:"Cascadia Code",Consolas,monospace;
+  --k-bg:rgba(243,245,250,.80);--k-fg:#1B1B1F;--k-muted:#5E6270;--k-line:rgba(0,0,0,.07);--k-field:rgba(255,255,255,.75);--k-field-border:1px solid rgba(0,0,0,.06);
+  --k-kbd-bg:rgba(0,0,0,.06);--k-kbd-fg:#3A3D47;--k-sel:rgba(0,95,184,.12);--k-selfg:#003E7A;--k-sel-soft:rgba(255,255,255,.85);--k-sel-ring:inset 0 0 0 1px rgba(0,0,0,.05),0 1px 2px rgba(0,0,0,.06);
+  --k-ico-bg:rgba(0,95,184,.10);--k-ico-fg:#005FB8;--k-r:10px;--k-r2:6px;--k-r3:5px;--k-border:1px solid rgba(255,255,255,.55);--k-shadow:0 20px 50px rgba(5,20,60,.45);
+  backdrop-filter:blur(28px) saturate(1.6);-webkit-backdrop-filter:blur(28px) saturate(1.6)}
+
+/* Kit 2 : Graphite */
+.stage-graphite{background:#0B0C0E}
+.k-graphite{--k-font:"Geist",system-ui,sans-serif;--k-mono:"Geist Mono",ui-monospace,monospace;--k-meta-font:"Geist Mono",ui-monospace,monospace;
+  --k-bg:#16171A;--k-fg:#E7E7EA;--k-muted:#80838C;--k-line:#25272C;--k-field:transparent;
+  --k-kbd-bg:#26282E;--k-kbd-fg:#F5A524;--k-sel:#24262C;--k-selfg:#FFFFFF;--k-sel-soft:#202227;--k-sel-ring:inset 0 0 0 1px #34363D;
+  --k-ico-bg:#202227;--k-ico-fg:#F5A524;--k-r:12px;--k-r2:7px;--k-r3:6px;--k-gap:1px;--k-border:1px solid #2A2C32;--k-shadow:0 24px 60px rgba(0,0,0,.6)}
+.k-graphite .m-search{font-size:14px;padding:4px 2px}
+.k-graphite .m-top{padding:14px 14px 12px}
+
+/* Kit 3 : Aurora */
+.stage-aurora{background:
+  radial-gradient(40% 50% at 15% 25%,#FFB59E 0,transparent 70%),
+  radial-gradient(45% 55% at 85% 20%,#9BE7D4 0,transparent 70%),
+  radial-gradient(50% 60% at 60% 95%,#A8D4FF 0,transparent 70%),#F3F1F7}
+.k-aurora{--k-font:"Plus Jakarta Sans",system-ui,sans-serif;--k-mono:"Geist Mono",ui-monospace,monospace;
+  --k-bg:rgba(255,255,255,.52);--k-fg:#1A2230;--k-muted:#5C6676;--k-line:rgba(255,255,255,.7);--k-field:rgba(255,255,255,.7);
+  --k-kbd-bg:rgba(15,118,110,.10);--k-kbd-fg:#0F766E;--k-sel:#0F766E;--k-selfg:#FFFFFF;--k-sel-soft:rgba(255,255,255,.9);--k-sel-ring:0 6px 18px rgba(30,60,90,.12);
+  --k-clip-bg:rgba(255,255,255,.35);--k-ico-bg:rgba(15,118,110,.12);--k-ico-fg:#0F766E;
+  --k-r:22px;--k-r2:14px;--k-r3:10px;--k-gap:6px;--k-border:1px solid rgba(255,255,255,.8);--k-shadow:0 30px 60px rgba(60,70,110,.18);
+  backdrop-filter:blur(22px);-webkit-backdrop-filter:blur(22px)}
+.k-aurora .m-side{border-right:0}
+
+/* Kit 4 : Bento Pop */
+.stage-bento{background:#E9ECF5}
+.k-bento{--k-font:"Bricolage Grotesque",system-ui,sans-serif;--k-mono:"Geist Mono",ui-monospace,monospace;
+  --k-bg:#FFFFFF;--k-fg:#111111;--k-muted:#555A66;--k-line:#111111;--k-field:#F2F3F8;--k-field-border:2px solid #111;
+  --k-kbd-bg:#111;--k-kbd-fg:#FFE14D;--k-sel:#FFE14D;--k-selfg:#111;--k-sel-soft:#FFF6BF;--k-sel-ring:3px 3px 0 #111;
+  --k-clip-border:2px solid #111;--k-ico-bg:#C9F2DA;--k-ico-fg:#111;
+  --k-r:16px;--k-r2:10px;--k-r3:7px;--k-gap:7px;--k-border:2px solid #111;--k-shadow:6px 6px 0 #111}
+.k-bento .m-top,.k-bento .m-foot{border-width:2px}
+.k-bento .m-side{border-right:2px solid #111}
+.k-bento .m-main{font-weight:500}
+.k-bento .t-code .m-ico{background:#FFE14D}.k-bento .t-link .m-ico{background:#BCD7FF}.k-bento .t-img .m-thumb{border:2px solid #111}
+.k-bento .m-nav.on{font-weight:700}
+
+/* Kit 5 : Swiss Mono */
+.stage-swiss{background:#FFFFFF;border-left:1px solid var(--line)}
+.k-swiss{--k-font:"Inter",system-ui,sans-serif;--k-mono:"Geist Mono",ui-monospace,monospace;--k-meta-font:"Geist Mono",ui-monospace,monospace;
+  --k-bg:#FFFFFF;--k-fg:#0A0A0A;--k-muted:#737373;--k-line:#E5E5E5;--k-field:#FFFFFF;--k-field-border:1px solid #0A0A0A;
+  --k-kbd-bg:#0A0A0A;--k-kbd-fg:#FFFFFF;--k-sel:#0A0A0A;--k-selfg:#FFFFFF;--k-sel-soft:#F0F3FF;--k-sel-ring:inset 2px 0 0 #1F3BFF;
+  --k-ico-bg:transparent;--k-ico-fg:#1F3BFF;--k-r:0px;--k-r2:0px;--k-r3:0px;--k-gap:0px;--k-border:1px solid #0A0A0A;--k-shadow:none}
+.k-swiss .m-clip{border-bottom:1px solid #E5E5E5}
+.k-swiss .m-ico{border:1px solid #E5E5E5}
+.k-swiss .m-h{color:#1F3BFF}
+
+@media (max-width:860px){
+  .kit{grid-template-columns:1fr}
+  .kit-stage{padding:20px 14px}
+}
+@media (max-width:520px){
+  .m-body{grid-template-columns:1fr}
+  .m-side{display:none}
+  .pc{grid-template-columns:1fr}
+  .phase{grid-template-columns:1fr;gap:6px}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+
+<div class="wrap">
+
+<header class="top">
+  <span class="eyebrow">Planification produit · novembre 2026</span>
+  <h1>WinPaste</h1>
+  <p class="lead">Un gestionnaire de presse-papier pour Windows qui garde tout ce que vous copiez, vous laisse ranger les éléments utiles dans des dossiers et les modifier, puis synchronise l'ensemble entre vos PC et votre téléphone Android via Google Drive ou OneDrive.</p>
+  <div class="facts">
+    <span class="fact"><b>Cible :</b> Windows 10/11, puis Android</span>
+    <span class="fact"><b>Stack conseillée :</b> Tauri 2 + React + SQLite</span>
+    <span class="fact"><b>Durée estimée :</b> ~30 semaines en solo</span>
+    <span class="fact"><b>Données :</b> locales d'abord, chiffrées dans le cloud</span>
+  </div>
+</header>
+
+<section>
+  <span class="eyebrow">Périmètre</span>
+  <h2>Fonctionnalités par module</h2>
+  <div class="grid">
+    <div class="panel">
+      <span class="tag">MVP</span>
+      <h3>Capture & historique</h3>
+      <ul>
+        <li>Écoute du presse-papier Windows en arrière-plan</li>
+        <li>Texte, texte enrichi, HTML, images, fichiers, liens</li>
+        <li>Dédoublonnage par empreinte SHA-256</li>
+        <li>Source mémorisée (application, date)</li>
+        <li>Limite configurable (nombre, âge, taille)</li>
+      </ul>
+    </div>
+    <div class="panel">
+      <span class="tag">MVP</span>
+      <h3>Accès rapide</h3>
+      <ul>
+        <li>Popup au raccourci clavier (ex. <code>Ctrl+Shift+V</code>)</li>
+        <li>Recherche instantanée plein texte</li>
+        <li>Coller directement dans l'app active</li>
+        <li>Coller en texte brut, épingler un élément</li>
+        <li>Icône dans la zone de notification</li>
+      </ul>
+    </div>
+    <div class="panel">
+      <span class="tag">Phase 2</span>
+      <h3>Dossiers & édition</h3>
+      <ul>
+        <li>Dossiers imbriqués, couleurs, icônes</li>
+        <li>Glisser-déposer depuis l'historique</li>
+        <li>Éditeur texte, Markdown et code coloré</li>
+        <li>Historique des versions d'un élément</li>
+        <li>Étiquettes et modèles avec variables</li>
+      </ul>
+    </div>
+    <div class="panel">
+      <span class="tag">MVP</span>
+      <h3>Confidentialité</h3>
+      <ul>
+        <li>Ignore les copies des gestionnaires de mots de passe</li>
+        <li>Liste d'applications exclues</li>
+        <li>Mode pause en un clic</li>
+        <li>Détection de numéros de carte, IBAN, jetons</li>
+        <li>Verrouillage par Windows Hello <span class="tag later">option</span></li>
+      </ul>
+    </div>
+    <div class="panel">
+      <span class="tag later">Phase 3</span>
+      <h3>Synchronisation cloud</h3>
+      <ul>
+        <li>Connexion Google Drive ou OneDrive</li>
+        <li>Stockage dans le dossier d'application, invisible</li>
+        <li>Chiffrement de bout en bout par phrase secrète</li>
+        <li>Choix de ce qui se synchronise (dossiers seuls, tout)</li>
+        <li>Fonctionne hors ligne, rattrape au retour réseau</li>
+      </ul>
+    </div>
+    <div class="panel">
+      <span class="tag later">Phase 4</span>
+      <h3>Application Android</h3>
+      <ul>
+        <li>Consultation et recherche dans l'historique</li>
+        <li>Envoi vers WinPaste depuis le menu Partager</li>
+        <li>Tuile de réglages rapides « Capturer »</li>
+        <li>Copier un élément synchronisé en un geste</li>
+        <li>Clavier WinPaste <span class="tag later">option</span></li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section>
+  <span class="eyebrow">Choix technique</span>
+  <h2>Quelle technologie ?</h2>
+  <p class="read">Trois approches tiennent la route pour un logiciel Windows qui doit ensuite exister sur Android. La recommandation est Tauri 2 : interface en web (idéal pour les kits de design ci-dessous), cœur en Rust pour accéder aux API Win32 du presse-papier, exécutable d'environ 10 Mo, et prise en charge d'Android dans le même projet.</p>
+  <div class="tbl">
+    <table>
+      <thead><tr><th>Critère</th><th>Tauri 2 + React <span class="tag badge-rec">conseillé</span></th><th>Flutter</th><th>WinUI 3 (C#) + Kotlin</th></tr></thead>
+      <tbody>
+        <tr><td>Code partagé Windows / Android</td><td class="pick"><span class="yes">Élevé</span> · UI et logique partagées, plugins natifs Kotlin pour Android</td><td><span class="yes">Élevé</span> · une seule base Dart</td><td><span class="mid">Faible</span> · deux applications à écrire</td></tr>
+        <tr><td>Accès presse-papier Windows</td><td class="pick"><span class="yes">Direct</span> via la crate <code>windows</code> (Rust)</td><td><span class="mid">Via plugins</span> ou code C++</td><td><span class="yes">Natif</span></td></tr>
+        <tr><td>Liberté de design</td><td class="pick"><span class="yes">Totale</span> · CSS, animations, effets Mica</td><td><span class="yes">Très bonne</span></td><td><span class="mid">Bonne</span> · style Fluent imposé</td></tr>
+        <tr><td>Poids et mémoire</td><td class="pick"><span class="yes">~10 Mo</span>, WebView2 du système</td><td>~25 Mo</td><td>~40 Mo avec runtime</td></tr>
+        <tr><td>Maturité Android</td><td class="pick"><span class="mid">Correcte</span>, plus jeune</td><td><span class="yes">Excellente</span></td><td><span class="yes">Native</span></td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p class="read" style="color:var(--muted);font-size:.92rem">Si l'application Android devient la priorité, Flutter est le meilleur plan B. Bibliothèques prévues côté Tauri : <code>rusqlite</code> avec FTS5 pour la recherche, <code>tauri-plugin-global-shortcut</code>, <code>chacha20poly1305</code> + <code>argon2</code> pour le chiffrement, TipTap ou CodeMirror pour l'éditeur.</p>
+</section>
+
+<section>
+  <span class="eyebrow">Architecture</span>
+  <h2>Comment les appareils se synchronisent</h2>
+  <p class="read">Chaque appareil garde sa propre base SQLite et fonctionne sans réseau. Le cloud ne sert que de boîte aux lettres : chaque appareil y dépose ses changements chiffrés et lit ceux des autres. On ne synchronise pas directement le fichier <code>.db</code>, car deux PC qui l'écrivent en même temps via Drive ou OneDrive finissent par créer des copies en conflit ou corrompre la base.</p>
+  <div class="diagram" role="img" aria-label="Schéma : l'application Windows et ses modules échangent des changements chiffrés avec un dossier d'application cloud, lui-même synchronisé avec un second PC et un téléphone Android.">
+    <svg viewBox="0 0 760 310" xmlns="http://www.w3.org/2000/svg">
+      <defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" class="d-ah"/></marker></defs>
+      <rect x="10" y="10" width="250" height="290" rx="12" class="d-box"/>
+      <text x="26" y="36" class="d-t">PC Windows principal</text>
+      <rect x="26" y="52" width="218" height="50" rx="8" class="d-sub"/><text x="38" y="73" class="d-s">Écouteur presse-papier</text><text x="38" y="90" class="d-m">AddClipboardFormatListener</text>
+      <rect x="26" y="112" width="218" height="50" rx="8" class="d-sub"/><text x="38" y="133" class="d-s">Interface : popup + gestionnaire</text><text x="38" y="150" class="d-m">React · WebView2</text>
+      <rect x="26" y="172" width="218" height="50" rx="8" class="d-sub"/><text x="38" y="193" class="d-s">Base locale</text><text x="38" y="210" class="d-m">SQLite + FTS5 · blobs/</text>
+      <rect x="26" y="232" width="218" height="50" rx="8" class="d-sub"/><text x="38" y="253" class="d-s">Moteur de synchronisation</text><text x="38" y="270" class="d-m">journal · horloge HLC</text>
+
+      <rect x="300" y="70" width="180" height="170" rx="14" class="d-cloud"/>
+      <text x="316" y="96" class="d-t">Drive / OneDrive</text>
+      <text x="316" y="114" class="d-m">dossier d'application</text>
+      <text x="316" y="146" class="d-s">journal/ changements</text>
+      <text x="316" y="170" class="d-s">blobs/ images, fichiers</text>
+      <text x="316" y="194" class="d-s">snapshot.enc</text>
+      <text x="316" y="222" class="d-m">tout chiffré côté client</text>
+
+      <rect x="520" y="20" width="230" height="110" rx="12" class="d-box"/>
+      <text x="536" y="46" class="d-t">2e PC Windows</text>
+      <text x="536" y="70" class="d-s">Même application</text>
+      <text x="536" y="90" class="d-m">SQLite locale + sync</text>
+
+      <rect x="520" y="180" width="230" height="120" rx="12" class="d-box"/>
+      <text x="536" y="206" class="d-t">Téléphone Android</text>
+      <text x="536" y="230" class="d-s">Partager · tuile · clavier</text>
+      <text x="536" y="250" class="d-m">SQLite locale + sync</text>
+
+      <path d="M246 257 C 275 257, 275 180, 298 170" class="d-a" marker-end="url(#ah)" marker-start="url(#ah)"/>
+      <path d="M482 120 C 500 110, 500 80, 518 76" class="d-a" marker-end="url(#ah)" marker-start="url(#ah)"/>
+      <path d="M482 190 C 500 200, 500 235, 518 240" class="d-a" marker-end="url(#ah)" marker-start="url(#ah)"/>
+      <text x="272" y="292" class="d-m">push / pull</text>
+    </svg>
+  </div>
+  <div class="grid">
+    <div class="panel">
+      <h3>Journal de changements</h3>
+      <p style="font-size:.93rem">Chaque création, modification ou suppression devient un petit fichier chiffré (<code>appareil-horodatage.op</code>). Les autres appareils lisent les nouveaux fichiers et les rejouent. Un instantané complet est régénéré chaque semaine pour éviter de rejouer des milliers d'opérations.</p>
+    </div>
+    <div class="panel">
+      <h3>Résolution des conflits</h3>
+      <p style="font-size:.93rem">Chaque champ porte un horodatage d'horloge hybride (HLC) : la modification la plus récente gagne, champ par champ. Une suppression laisse une « pierre tombale » pour ne pas ressusciter un élément effacé. Pour le texte d'un élément en dossier modifié des deux côtés, on garde les deux versions dans l'historique.</p>
+    </div>
+    <div class="panel">
+      <h3>Chiffrement</h3>
+      <p style="font-size:.93rem">Une clé dérivée d'une phrase secrète (Argon2id) chiffre tout avant l'envoi (XChaCha20-Poly1305). Google ou Microsoft ne voient que des fichiers illisibles. La phrase secrète est demandée une fois par appareil puis gardée dans le coffre Windows ou le Keystore Android.</p>
+    </div>
+  </div>
+</section>
+
+<section>
+  <span class="eyebrow">Données</span>
+  <h2>Modèle de données</h2>
+  <div class="tbl">
+    <table>
+      <thead><tr><th>Table</th><th>Champs principaux</th><th>Rôle</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">items</td><td class="mono">id (UUID), kind, text, preview, hash, source_app, folder_id, pinned, created_at, updated_hlc, deleted</td><td>Chaque élément copié, dans l'historique ou rangé</td></tr>
+        <tr><td class="mono">item_formats</td><td class="mono">item_id, format (text/rtf/html/png/files), blob_ref, size</td><td>Les différents formats d'une même copie</td></tr>
+        <tr><td class="mono">folders</td><td class="mono">id, parent_id, name, color, icon, sort_order, updated_hlc, deleted</td><td>Arborescence de dossiers</td></tr>
+        <tr><td class="mono">item_versions</td><td class="mono">id, item_id, text, edited_at, device_id</td><td>Versions successives d'un élément modifié</td></tr>
+        <tr><td class="mono">tags / item_tags</td><td class="mono">id, name, color · item_id, tag_id</td><td>Étiquettes libres</td></tr>
+        <tr><td class="mono">items_fts</td><td class="mono">table virtuelle FTS5 sur text</td><td>Recherche instantanée</td></tr>
+        <tr><td class="mono">sync_state</td><td class="mono">device_id, last_op_seen, last_snapshot</td><td>Où en est chaque appareil</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section>
+  <span class="eyebrow">Planning</span>
+  <h2>Feuille de route en 6 phases</h2>
+  <p class="read">Estimation pour une personne à temps plein ; à multiplier par deux environ en soirées et week-ends. Chaque phase se termine par une version utilisable.</p>
+  <div class="gantt" aria-label="Planning sur 30 semaines">
+    <div class="g-row"><span class="g-label">0 · Cadrage & prototypes</span><div class="g-track"><span class="g-bar" style="left:0%;width:6.67%">2 s</span></div></div>
+    <div class="g-row"><span class="g-label">1 · MVP Windows local</span><div class="g-track"><span class="g-bar" style="left:6.67%;width:20%">6 sem.</span></div></div>
+    <div class="g-row"><span class="g-label">2 · Dossiers & édition</span><div class="g-track"><span class="g-bar" style="left:26.67%;width:13.33%">4 sem.</span></div></div>
+    <div class="g-row"><span class="g-label">3 · Synchronisation cloud</span><div class="g-track"><span class="g-bar later" style="left:40%;width:23.33%">7 sem.</span></div></div>
+    <div class="g-row"><span class="g-label">4 · Application Android</span><div class="g-track"><span class="g-bar later" style="left:63.33%;width:26.67%">8 sem.</span></div></div>
+    <div class="g-row"><span class="g-label">5 · Finition & publication</span><div class="g-track"><span class="g-bar" style="left:90%;width:10%">3 s</span></div></div>
+    <div class="g-scale"><span></span><div class="g-ticks"><span>S0</span><span>S6</span><span>S12</span><span>S18</span><span>S24</span><span>S30</span></div></div>
+  </div>
+
+  <div class="phases">
+    <div class="phase"><span class="n">0</span><div class="body">
+      <div class="head"><h3>Cadrage & prototypes</h3><span class="dur">semaines 1–2</span></div>
+      <ul>
+        <li>Choisir le kit de design et créer les maquettes Figma</li>
+        <li>Prototype Rust : écouter le presse-papier, lire tous les formats</li>
+        <li>Prototype : raccourci global + coller dans l'app active (<code>SendInput</code>)</li>
+        <li>Initialiser le projet Tauri 2, le dépôt Git, l'intégration continue</li>
+      </ul>
+      <p class="done"><b>Terminé quand :</b> une copie dans n'importe quelle app s'affiche dans une fenêtre de test.</p>
+    </div></div>
+    <div class="phase"><span class="n">1</span><div class="body">
+      <div class="head"><h3>MVP Windows local</h3><span class="dur">semaines 3–8</span></div>
+      <ul>
+        <li>Base SQLite, migrations, stockage des images en fichiers</li>
+        <li>Popup au raccourci, navigation au clavier, recherche FTS5</li>
+        <li>Coller, coller en texte brut, épingler, supprimer</li>
+        <li>Exclusions : formats « ne pas enregistrer », apps exclues, pause</li>
+        <li>Zone de notification, démarrage avec Windows</li>
+        <li>Page de réglages (raccourci, limites, thème)</li>
+      </ul>
+      <p class="done"><b>Terminé quand :</b> vous l'utilisez au quotidien à la place de Win+V.</p>
+    </div></div>
+    <div class="phase"><span class="n">2</span><div class="body">
+      <div class="head"><h3>Dossiers & édition</h3><span class="dur">semaines 9–12</span></div>
+      <ul>
+        <li>Fenêtre « gestionnaire » avec arborescence de dossiers</li>
+        <li>Glisser-déposer, déplacement multiple, couleurs et icônes</li>
+        <li>Éditeur : texte riche, Markdown, code avec coloration</li>
+        <li>Versions d'un élément, étiquettes</li>
+        <li>Modèles avec variables (<code>{date}</code>, <code>{presse-papier}</code>)</li>
+        <li>Export / import JSON pour sauvegarde manuelle</li>
+      </ul>
+      <p class="done"><b>Terminé quand :</b> vos réponses types et extraits de code vivent dans WinPaste.</p>
+    </div></div>
+    <div class="phase"><span class="n">3</span><div class="body">
+      <div class="head"><h3>Synchronisation cloud</h3><span class="dur">semaines 13–19</span></div>
+      <ul>
+        <li>Connexion OAuth Google (portée <code>drive.appdata</code>) et Microsoft (dossier <code>approot</code>)</li>
+        <li>Journal d'opérations, horloge HLC, pierres tombales</li>
+        <li>Chiffrement de bout en bout, saisie de la phrase secrète</li>
+        <li>Envoi des images et fichiers par empreinte, sans doublon</li>
+        <li>Instantanés, compactage du journal</li>
+        <li>Tests à deux PC : hors ligne, modifications simultanées</li>
+      </ul>
+      <p class="done"><b>Terminé quand :</b> un élément rangé sur le PC A apparaît sur le PC B en moins d'une minute.</p>
+    </div></div>
+    <div class="phase"><span class="n">4</span><div class="body">
+      <div class="head"><h3>Application Android</h3><span class="dur">semaines 20–27</span></div>
+      <ul>
+        <li>Interface mobile adaptée du kit choisi (Material 3)</li>
+        <li>Moteur de sync partagé (même code Rust)</li>
+        <li>Cible du menu Partager, tuile de réglages rapides</li>
+        <li>Capture à l'ouverture de l'app, copie en un geste</li>
+        <li>Synchronisation en arrière-plan (WorkManager)</li>
+        <li>Clavier WinPaste en option (seul accès continu au presse-papier)</li>
+      </ul>
+      <p class="done"><b>Terminé quand :</b> un texte copié sur le PC se colle sur le téléphone, et inversement via Partager.</p>
+    </div></div>
+    <div class="phase"><span class="n">5</span><div class="body">
+      <div class="head"><h3>Finition & publication</h3><span class="dur">semaines 28–30</span></div>
+      <ul>
+        <li>Installateur MSIX / NSIS signé, mises à jour automatiques</li>
+        <li>Publication winget et Microsoft Store</li>
+        <li>Fiche Google Play, politique de confidentialité</li>
+        <li>Validation des écrans de consentement OAuth</li>
+        <li>Accessibilité, traductions FR / EN</li>
+      </ul>
+      <p class="done"><b>Terminé quand :</b> l'application s'installe en une commande sur un PC neuf.</p>
+    </div></div>
+  </div>
+</section>
+
+<section>
+  <span class="eyebrow">Risques</span>
+  <h2>Points d'attention</h2>
+  <div class="callout">
+    <h3>Android limite l'accès au presse-papier</h3>
+    <p style="font-size:.93rem">Depuis Android 10, une application en arrière-plan ne peut plus lire le presse-papier. WinPaste Android ne pourra donc pas tout enregistrer automatiquement comme sur Windows. Les solutions retenues : capturer à l'ouverture de l'app, le menu Partager, une tuile de réglages rapides, et en option un clavier WinPaste (un clavier a le droit de lire le presse-papier). Dans l'autre sens, écrire dans le presse-papier du téléphone ne pose aucun problème.</p>
+  </div>
+  <div class="tbl">
+    <table>
+      <thead><tr><th>Risque</th><th>Conséquence</th><th>Parade</th></tr></thead>
+      <tbody>
+        <tr><td>Mots de passe copiés</td><td>Secrets stockés et synchronisés</td><td>Respecter les formats Windows <code>ExcludeClipboardContentFromMonitorProcessing</code> et <code>CanIncludeInClipboardHistory</code>, plus une détection de motifs sensibles</td></tr>
+        <tr><td>Conflit avec Win+V</td><td>Deux historiques, raccourci déjà pris</td><td>Raccourci par défaut <code>Ctrl+Shift+V</code>, option pour remplacer Win+V</td></tr>
+        <tr><td>Images volumineuses</td><td>Base et quota cloud qui gonflent</td><td>Blobs hors base, compression WebP, plafond par élément, sync des images en option</td></tr>
+        <tr><td>Validation OAuth Google</td><td>Écran « application non vérifiée »</td><td>Se limiter aux portées <code>drive.appdata</code> / <code>drive.file</code>, préparer la vérification tôt</td></tr>
+        <tr><td>Antivirus et SmartScreen</td><td>Un écouteur clavier/presse-papier paraît suspect</td><td>Signature de code, publication via Microsoft Store</td></tr>
+        <tr><td>Phrase secrète perdue</td><td>Données cloud irrécupérables</td><td>Clé de secours à imprimer ou stocker à la création</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section>
+  <span class="eyebrow">Identité visuelle</span>
+  <h2>Cinq kits de design</h2>
+  <p class="read">Chaque kit est montré sur la même fenêtre : la popup ouverte au raccourci, avec les dossiers à gauche et l'historique à droite. Vous pouvez en choisir un tel quel ou en combiner deux (par exemple la structure de Graphite avec la matière de Mica).</p>
+
+  <div class="kits">
+
+    <article class="kit">
+      <div class="kit-info">
+        <span class="tag badge-rec">Recommandé pour Windows</span>
+        <h3>Mica</h3>
+        <p class="mood">Natif Windows 11 : matière translucide qui laisse deviner le fond d'écran, coins arrondis discrets, bleu système. L'app semble faire partie de Windows.</p>
+        <div class="sw"><span><i style="background:#F3F5FA"></i>F3F5FA</span><span><i style="background:#1B1B1F"></i>1B1B1F</span><span><i style="background:#005FB8"></i>005FB8</span><span><i style="background:#5E6270"></i>5E6270</span><span><i style="background:#DCE8F7"></i>DCE8F7</span></div>
+        <dl class="kv"><dt>Typo</dt><dd>Segoe UI Variable · Cascadia Code</dd><dt>Rayons</dt><dd>4 / 8 px</dd><dt>Matière</dt><dd>Mica et Acrylic (effets natifs via Tauri)</dd><dt>Android</dt><dd>Material 3 avec couleurs dynamiques</dd></dl>
+        <div class="pc"><div><b>Points forts</b>Familier, sobre, suit le thème clair/sombre et la couleur d'accent de Windows.</div><div><b>À surveiller</b>Peut paraître « banal » ; il faut soigner les micro-animations.</div></div>
+      </div>
+      <div class="kit-stage stage-mica"><div class="mock k-mica" data-mock></div></div>
+    </article>
+
+    <article class="kit">
+      <div class="kit-info">
+        <span class="tag">Productivité clavier</span>
+        <h3>Graphite</h3>
+        <p class="mood">Une palette de commandes sombre et dense, pensée pour ne jamais lâcher le clavier. Métadonnées en police mono, un seul accent ambre pour les raccourcis.</p>
+        <div class="sw"><span><i style="background:#16171A"></i>16171A</span><span><i style="background:#24262C"></i>24262C</span><span><i style="background:#E7E7EA"></i>E7E7EA</span><span><i style="background:#80838C"></i>80838C</span><span><i style="background:#F5A524"></i>F5A524</span></div>
+        <dl class="kv"><dt>Typo</dt><dd>Geist · Geist Mono</dd><dt>Rayons</dt><dd>6 / 12 px</dd><dt>Densité</dt><dd>Élevée, 9 éléments visibles</dd><dt>Android</dt><dd>Version sombre plein écran, recherche en haut</dd></dl>
+        <div class="pc"><div><b>Points forts</b>Très rapide à lire, look « outil pro » à la mode, idéal pour les développeurs.</div><div><b>À surveiller</b>Thème clair à concevoir à part ; moins accueillant pour le grand public.</div></div>
+      </div>
+      <div class="kit-stage stage-graphite"><div class="mock k-graphite" data-mock></div></div>
+    </article>
+
+    <article class="kit">
+      <div class="kit-info">
+        <span class="tag">Doux et lumineux</span>
+        <h3>Aurora</h3>
+        <p class="mood">Verre dépoli posé sur des halos pêche, menthe et ciel. Grands rayons, éléments espacés en cartes flottantes, accent vert canard.</p>
+        <div class="sw"><span><i style="background:#FFB59E"></i>FFB59E</span><span><i style="background:#9BE7D4"></i>9BE7D4</span><span><i style="background:#A8D4FF"></i>A8D4FF</span><span><i style="background:#1A2230"></i>1A2230</span><span><i style="background:#0F766E"></i>0F766E</span></div>
+        <dl class="kv"><dt>Typo</dt><dd>Plus Jakarta Sans · Geist Mono</dd><dt>Rayons</dt><dd>10 / 14 / 22 px</dd><dt>Matière</dt><dd>Flou 22 px, bord blanc 1 px</dd><dt>Android</dt><dd>Se transpose très bien, cartes plein largeur</dd></dl>
+        <div class="pc"><div><b>Points forts</b>Le plus « waouh », chaleureux, très réussi en captures d'écran.</div><div><b>À surveiller</b>Contraste du texte sur verre ; le flou coûte un peu de performance.</div></div>
+      </div>
+      <div class="kit-stage stage-aurora"><div class="mock k-aurora" data-mock></div></div>
+    </article>
+
+    <article class="kit">
+      <div class="kit-info">
+        <span class="tag">Caractère affirmé</span>
+        <h3>Bento Pop</h3>
+        <p class="mood">Néo-brutalisme adouci : contours noirs de 2 px, ombres décalées pleines, une couleur pastel par type de contenu. Ludique et immédiatement reconnaissable.</p>
+        <div class="sw"><span><i style="background:#111111"></i>111111</span><span><i style="background:#FFE14D"></i>FFE14D</span><span><i style="background:#C9F2DA"></i>C9F2DA</span><span><i style="background:#BCD7FF"></i>BCD7FF</span><span><i style="background:#E9ECF5"></i>E9ECF5</span></div>
+        <dl class="kv"><dt>Typo</dt><dd>Bricolage Grotesque · Geist Mono</dd><dt>Rayons</dt><dd>7 / 10 / 16 px</dd><dt>Code couleur</dt><dd>Vert texte, jaune code, bleu lien, rose image</dd><dt>Android</dt><dd>Grille de tuiles façon bento</dd></dl>
+        <div class="pc"><div><b>Points forts</b>Identité forte, types de contenu repérables d'un coup d'œil.</div><div><b>À surveiller</b>Style marqué qui peut lasser ; mode sombre délicat à réussir.</div></div>
+      </div>
+      <div class="kit-stage stage-bento"><div class="mock k-bento" data-mock></div></div>
+    </article>
+
+    <article class="kit">
+      <div class="kit-info">
+        <span class="tag">Minimal éditorial</span>
+        <h3>Swiss Mono</h3>
+        <p class="mood">Grille suisse en noir et blanc, angles droits, filets fins et un seul bleu électrique pour la sélection. Tout repose sur la typographie et l'alignement.</p>
+        <div class="sw"><span><i style="background:#FFFFFF"></i>FFFFFF</span><span><i style="background:#0A0A0A"></i>0A0A0A</span><span><i style="background:#E5E5E5"></i>E5E5E5</span><span><i style="background:#737373"></i>737373</span><span><i style="background:#1F3BFF"></i>1F3BFF</span></div>
+        <dl class="kv"><dt>Typo</dt><dd>Inter · Geist Mono</dd><dt>Rayons</dt><dd>0 px</dd><dt>Séparation</dt><dd>Filets 1 px, aucune ombre</dd><dt>Android</dt><dd>Listes plein écran, très lisibles</dd></dl>
+        <div class="pc"><div><b>Points forts</b>Intemporel, ultra lisible, très facile à décliner en sombre.</div><div><b>À surveiller</b>Froid ; demande une rigueur d'espacement irréprochable.</div></div>
+      </div>
+      <div class="kit-stage stage-swiss"><div class="mock k-swiss" data-mock></div></div>
+    </article>
+
+  </div>
+</section>
+
+<section class="read">
+  <span class="eyebrow">Suite</span>
+  <h2>Prochaines étapes</h2>
+  <div class="phases">
+    <div class="panel">
+      <p><b>1. Choisir un kit</b> (ou une combinaison) pour que je le décline en système complet : couleurs clair/sombre, composants, écrans popup, gestionnaire, réglages et mobile.</p>
+      <p><b>2. Valider la stack</b> Tauri 2 + React, ou basculer sur Flutter si Android passe en premier.</p>
+      <p><b>3. Lancer la phase 0</b> : je peux créer le projet dans ce dossier et écrire le prototype d'écoute du presse-papier.</p>
+    </div>
+  </div>
+</section>
+
+</div>
+
+<script>
+(function(){
+  var search='<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>';
+  var html=''+
+  '<div class="m-top"><div class="m-search">'+search+'<span>Rechercher dans 1 284 éléments</span></div><span class="m-kbd">Ctrl Shift V</span></div>'+
+  '<div class="m-body">'+
+    '<div class="m-side">'+
+      '<div class="m-nav on">Historique <em>1284</em></div>'+
+      '<div class="m-nav">Épinglés <em>12</em></div>'+
+      '<div class="m-h">Dossiers</div>'+
+      '<div class="m-nav"><span><i class="m-dot" style="background:#F5A524"></i>Code</span><em>48</em></div>'+
+      '<div class="m-nav"><span><i class="m-dot" style="background:#3FB68B"></i>Réponses</span><em>23</em></div>'+
+      '<div class="m-nav"><span><i class="m-dot" style="background:#5B8DEF"></i>Adresses</span><em>9</em></div>'+
+    '</div>'+
+    '<div class="m-list">'+
+      '<div class="m-clip on t-text"><span class="m-ico">Aa</span><div class="m-txt"><div class="m-main">Bonjour Mme Martin, suite à notre échange de ce matin…</div><div class="m-meta"><span>Outlook</span><span>il y a 2 min</span></div></div></div>'+
+      '<div class="m-clip t-code"><span class="m-ico">{ }</span><div class="m-txt"><div class="m-main code">git commit -m "fix: sync des dossiers"</div><div class="m-meta"><span>Terminal</span><span>il y a 9 min</span></div></div></div>'+
+      '<div class="m-clip t-img"><span class="m-thumb"></span><div class="m-txt"><div class="m-main">Capture d\'écran 1920 × 1080</div><div class="m-meta"><span>Outil Capture</span><span>il y a 21 min</span></div></div></div>'+
+      '<div class="m-clip t-link"><span class="m-ico">↗</span><div class="m-txt"><div class="m-main">learn.microsoft.com/windows/win32/dataxchg</div><div class="m-meta"><span>Edge</span><span>il y a 1 h</span></div></div></div>'+
+      '<div class="m-clip t-text"><span class="m-ico">Aa</span><div class="m-txt"><div class="m-main">12 rue des Lilas, 44000 Nantes</div><div class="m-meta"><span>Adresses</span><span>hier</span></div></div></div>'+
+    '</div>'+
+  '</div>'+
+  '<div class="m-foot"><span><b>↵</b> Coller</span><span><b>Shift ↵</b> Texte brut</span><span><b>Ctrl D</b> Ranger</span><span><b>Ctrl E</b> Modifier</span></div>';
+  document.querySelectorAll('[data-mock]').forEach(function(el){el.innerHTML=html;});
+})();
+</script>

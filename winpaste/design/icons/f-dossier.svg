@@ -1,0 +1,30 @@
+<svg viewBox="0 0 256 256" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="f-bg" x1="24" y1="8" x2="232" y2="252" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#EAF6FF"/><stop offset="1" stop-color="#CFE9E4"/>
+    </linearGradient>
+    <linearGradient id="f-back" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0F766E"/><stop offset="1" stop-color="#0A524C"/>
+    </linearGradient>
+    <linearGradient id="f-front" x1="40" y1="108" x2="220" y2="224" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#34D6C2"/><stop offset="1" stop-color="#0F8F84"/>
+    </linearGradient>
+    <filter id="f-sh" x="-20%" y="-20%" width="140%" height="150%">
+      <feDropShadow dx="0" dy="7" stdDeviation="6" flood-color="#04302C" flood-opacity=".3"/>
+    </filter>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="58" fill="url(#f-bg)"/>
+  <rect x="8.75" y="8.75" width="238.5" height="238.5" rx="57.5" fill="none" stroke="#0F766E" stroke-opacity=".16" stroke-width="1.5"/>
+  <g filter="url(#f-sh)">
+    <path d="M40 98 a22 22 0 0 1 22-22 h42 a16 16 0 0 1 12 5.5 l9 10.5 h69 a22 22 0 0 1 22 22 v72 a22 22 0 0 1-22 22 H62 a22 22 0 0 1-22-22 Z" fill="url(#f-back)"/>
+  </g>
+  <g transform="rotate(-5 128 112)">
+    <rect x="82" y="58" width="98" height="104" rx="14" fill="#fff"/>
+    <rect x="108" y="48" width="46" height="26" rx="11" fill="#FF9A7A"/>
+    <rect x="98" y="94" width="66" height="8" rx="4" fill="#0F766E"/>
+    <rect x="98" y="112" width="66" height="8" rx="4" fill="#A9DDD4"/>
+    <rect x="98" y="130" width="40" height="8" rx="4" fill="#A9DDD4"/>
+  </g>
+  <path d="M40 132 a22 22 0 0 1 22-22 h132 a22 22 0 0 1 22 22 v50 a22 22 0 0 1-22 22 H62 a22 22 0 0 1-22-22 Z" fill="url(#f-front)"/>
+  <path d="M62 111.5 h132" stroke="#fff" stroke-opacity=".55" stroke-width="2" stroke-linecap="round"/>
+</svg>
