@@ -4,6 +4,10 @@ A clipboard manager for Windows: searchable history, folders, editing, and encry
 
 Built with [Tauri 2](https://tauri.app) (Rust + WebView2), React 19 and TypeScript. The interface is available in English and French and follows your Windows language.
 
+<p align="center">
+  <img src="docs/images/history.png" alt="WinPaste history with folders, subfolders and a pinned item" width="720">
+</p>
+
 ## Features
 
 - **Clipboard history** of text, rich text (HTML), images, links and files, with the source application.
@@ -16,6 +20,18 @@ Built with [Tauri 2](https://tauri.app) (Rust + WebView2), React 19 and TypeScri
 - **Encrypted sync** between PCs through any cloud-synced folder (Google Drive, OneDrive, Dropbox desktop clients). Settings, folders and items follow you.
 - **Automatic cleanup** of old history (6 months by default; pinned items and items in folders are kept).
 - **Built-in updates** from GitHub Releases.
+
+## Screenshots
+
+| Folders and subfolders | Edit an item and give it a title |
+|---|---|
+| <img src="docs/images/folders.png" alt="Folder view with a subfolder" width="420"> | <img src="docs/images/editor.png" alt="Item editor with title, plain and rich text tabs" width="420"> |
+
+<p align="center">
+  <img src="docs/images/settings.png" alt="Settings: window layouts, theme and language" width="560">
+</p>
+
+The screenshots use sample data in a separate database (`WINPASTE_DATA_DIR`, see below).
 
 ## Install
 
@@ -47,6 +63,8 @@ npm run tauri dev        # run in development
 npm run tauri build      # NSIS installer in src-tauri/target/release/bundle/nsis/
 cargo test --manifest-path src-tauri/Cargo.toml
 ```
+
+Set the `WINPASTE_DATA_DIR` environment variable to run the app on a separate data folder (handy for demos, screenshots and tests without touching your real history).
 
 See [HANDOFF.md](HANDOFF.md) for the architecture, key files and known pitfalls.
 

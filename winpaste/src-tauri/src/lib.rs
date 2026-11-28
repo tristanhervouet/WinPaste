@@ -675,7 +675,11 @@ pub fn run() {
                 .build(),
         )
         .setup(|app| {
-            let dir = app.path().app_data_dir()?;
+            // WINPASTE_DATA_DIR : données séparées (démos, captures d'écran, tests).
+            let dir = match std::env::var_os("WINPASTE_DATA_DIR") {
+                Some(d) => std::path::PathBuf::from(d),
+                None => app.path().app_data_dir()?,
+            };
             std::fs::create_dir_all(dir.join("images"))?;
             let conn = db::open(&dir.join("winpaste.db"))?;
             let settings = Settings::load(&dir.join("settings.json")).sanitize();
