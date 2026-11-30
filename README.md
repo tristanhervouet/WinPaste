@@ -9,7 +9,7 @@ Built with [Tauri 2](https://tauri.app) (Rust + WebView2), React 19 and TypeScri
 </p>
 
 <p align="center">
-  <a href="../../releases/latest">
+  <a href="../../releases/latest/download/WinPaste-setup.exe">
     <img src="docs/images/download-button.svg" alt="Download WinPaste for Windows" width="360">
   </a>
 </p>

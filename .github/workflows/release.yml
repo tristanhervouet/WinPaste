@@ -43,3 +43,14 @@ jobs:
           releaseBody: Installez WinPaste-setup.exe, ou laissez la mise à jour intégrée (Réglages > Mises à jour) le faire.
           releaseDraft: false
           prerelease: false
+
+      # Copie sans numéro de version, pour un lien de téléchargement direct stable :
+      # https://github.com/tristanhervouet/WinPaste/releases/latest/download/WinPaste-setup.exe
+      - name: Attach a stable-named installer
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $exe = Get-ChildItem winpaste/src-tauri/target/release/bundle/nsis/*-setup.exe | Select-Object -First 1
+          Copy-Item $exe.FullName WinPaste-setup.exe
+          gh release upload "${{ github.ref_name }}" WinPaste-setup.exe --clobber
