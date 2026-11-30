@@ -8,6 +8,12 @@ Built with [Tauri 2](https://tauri.app) (Rust + WebView2), React 19 and TypeScri
   <img src="docs/images/history.png" alt="WinPaste history with folders, subfolders and a pinned item" width="720">
 </p>
 
+<p align="center">
+  <a href="../../releases/latest">
+    <img src="docs/images/download-button.svg" alt="Download WinPaste for Windows" width="360">
+  </a>
+</p>
+
 ## Features
 
 - **Clipboard history** of text, rich text (HTML), images, links and files, with the source application.
