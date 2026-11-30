@@ -25,12 +25,13 @@ pub struct TrayText {
     pub show: &'static str,
     pub pause: &'static str,
     pub quit: &'static str,
+    pub update_tip: &'static str,
 }
 
 pub fn tray(lang: &str) -> TrayText {
     if lang == "fr" {
-        TrayText { show: "Ouvrir WinPaste", pause: "Mettre en pause", quit: "Quitter" }
+        TrayText { show: "Ouvrir WinPaste", pause: "Mettre en pause", quit: "Quitter", update_tip: "WinPaste — mise à jour disponible" }
     } else {
-        TrayText { show: "Open WinPaste", pause: "Pause capture", quit: "Quit" }
+        TrayText { show: "Open WinPaste", pause: "Pause capture", quit: "Quit", update_tip: "WinPaste — update available" }
     }
 }

@@ -51,6 +51,8 @@
         "installMode": "currentUser",
         "installerHooks": "./installer-hooks.nsh",
         "installerIcon": "icons/icon.ico",
+        "sidebarImage": "installer/sidebar.bmp",
+        "headerImage": "installer/header.bmp",
         "languages": ["French", "English"],
         "displayLanguageSelector": false
       }

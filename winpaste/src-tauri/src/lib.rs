@@ -487,6 +487,44 @@ pub(crate) fn apply_synced_settings(app: &AppHandle, old: &Settings) {
 }
 
 /// Relance l'application après l'installation d'une mise à jour.
+/// Dessine un point orange (avec un liseré clair) dans le coin bas droit de l'icône.
+fn badged_icon(base: &tauri::image::Image<'_>) -> tauri::image::Image<'static> {
+    let (w, h) = (base.width(), base.height());
+    let mut px = base.rgba().to_vec();
+    let size = w.min(h) as f32;
+    let r = size * 0.27;
+    let (cx, cy) = (w as f32 - r - size * 0.02, h as f32 - r - size * 0.02);
+    for y in 0..h {
+        for x in 0..w {
+            let d = ((x as f32 + 0.5 - cx).powi(2) + (y as f32 + 0.5 - cy).powi(2)).sqrt();
+            // Anneau blanc puis disque orange, avec un bord adouci d'un pixel.
+            let ring = (r + 0.5 - d).clamp(0.0, 1.0);
+            if ring <= 0.0 {
+                continue;
+            }
+            let dot = (r - size * 0.07 + 0.5 - d).clamp(0.0, 1.0);
+            let i = ((y * w + x) * 4) as usize;
+            let mix = |a: u8, b: u8, t: f32| (a as f32 * (1.0 - t) + b as f32 * t) as u8;
+            for (k, c) in [255u8, 255, 255].iter().enumerate() {
+                px[i + k] = mix(px[i + k], mix(*c, [245u8, 124, 0][k], dot), ring);
+            }
+            px[i + 3] = mix(px[i + 3], 255, ring);
+        }
+    }
+    tauri::image::Image::new_owned(px, w, h)
+}
+
+/// Affiche ou retire le point orange « mise à jour disponible » sur l'icône de la zone de notification.
+#[tauri::command]
+fn set_update_badge(app: AppHandle, on: bool) {
+    let Some(tray) = app.tray_by_id("main") else { return };
+    let Some(base) = app.default_window_icon() else { return };
+    let lang = i18n::resolve(&app.state::<Arc<AppState>>().settings.lock().unwrap().language);
+    let t = i18n::tray(lang);
+    let _ = tray.set_icon(Some(if on { badged_icon(base) } else { base.clone().to_owned() }));
+    let _ = tray.set_tooltip(Some(if on { t.update_tip } else { "WinPaste" }));
+}
+
 #[tauri::command]
 fn restart_app(app: AppHandle) {
     app.restart();
@@ -726,7 +764,7 @@ pub fn run() {
             let menu = Menu::with_items(app, &[&show, &pause, &quit])?;
             let pause_item = pause.clone();
             app.manage(TrayItems { show, pause, quit });
-            TrayIconBuilder::new()
+            TrayIconBuilder::with_id("main")
                 .icon(app.default_window_icon().unwrap().clone())
                 .tooltip("WinPaste")
                 .menu(&menu)
@@ -786,7 +824,7 @@ pub fn run() {
             list_items, overview, paste_item, toggle_pin, delete_item, get_item_html,
             update_item, set_item_title, add_item, move_item, create_folder, move_folder, rename_folder, set_folder_color, delete_folder,
             clear_history, set_paused, is_paused, hide_window, get_settings, set_settings,
-            set_capturing, set_hold_open, set_window_mode, ack_interaction, minimize_window, restart_app,
+            set_capturing, set_hold_open, set_window_mode, ack_interaction, minimize_window, restart_app, set_update_badge,
             sync::sync_status, sync::sync_enable, sync::sync_disable, sync::sync_now,
             sync::suggest_sync_dirs
         ])

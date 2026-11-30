@@ -3,7 +3,7 @@ import { invoke, convertFileSrc } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import Settings, { Prefs, DEFAULT_PREFS } from "./Settings";
 import Editor from "./Editor";
-import { checkForUpdate } from "./updater";
+import { checkForUpdate, pendingUpdate } from "./updater";
 import { errorText, makeT } from "./i18n";
 
 type Item = {
@@ -217,6 +217,23 @@ export default function App() {
       ?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [sel, items]);
 
+  // Mise à jour trouvée : point orange sur l'icône de la zone de notification + bandeau cliquable.
+  const [updateVersion, setUpdateVersion] = useState(pendingUpdate()?.version ?? "");
+  const [bannerHidden, setBannerHidden] = useState(false);
+  const [installing, setInstalling] = useState(false);
+  const installNow = async () => {
+    const u = pendingUpdate();
+    if (!u) return;
+    setInstalling(true);
+    try {
+      await u.downloadAndInstall();
+      await invoke("restart_app");
+    } catch (e) {
+      setInstalling(false);
+      flash(`${t("update_error")} ${String(e)}`, 6000);
+    }
+  };
+
   const flash = (m: string, ms = 1600) => {
     setToast(m);
     window.setTimeout(() => setToast(""), ms);
@@ -228,9 +245,13 @@ export default function App() {
     const run = async () => {
       try {
         const u = await checkForUpdate();
-        if (u && u.version !== told) {
-          told = u.version;
-          flash(t("update_available", { v: u.version }), 6000);
+        if (u) {
+          setUpdateVersion(u.version);
+          invoke("set_update_badge", { on: true }).catch(() => {});
+          if (u.version !== told) {
+            told = u.version;
+            setBannerHidden(false);
+          }
         }
       } catch {
         /* hors ligne ou dépôt injoignable : on réessaiera plus tard */
@@ -915,6 +936,20 @@ export default function App() {
         {layout === "popup" && (
           <div className="dragbar" data-tauri-drag-region title="">
             <span />
+          </div>
+        )}
+        {updateVersion && !bannerHidden && !settingsOpen && (
+          <div className="update-banner" role="status">
+            <i className="update-dot" aria-hidden="true" />
+            <span className="update-text">{t("update_banner", { v: updateVersion })}</span>
+            <button className="update-go" onClick={installNow} disabled={installing}>
+              {installing ? t("update_installing") : t("update_banner_action")}
+            </button>
+            {!installing && (
+              <button className="update-x" onClick={() => setBannerHidden(true)} title={t("update_dismiss")} aria-label={t("update_dismiss")}>
+                ×
+              </button>
+            )}
           </div>
         )}
         {settingsOpen ? (
