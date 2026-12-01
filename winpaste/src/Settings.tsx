@@ -11,7 +11,6 @@ export type Prefs = {
   layout: Layout;
   shortcut: string;
   autostart: boolean;
-  win_v: boolean;
   max_items: number;
   strip_size: number;
   appearance: "auto" | "light" | "dark";
@@ -27,7 +26,6 @@ export const DEFAULT_PREFS: Prefs = {
   layout: "popup",
   shortcut: "Alt+V",
   autostart: false,
-  win_v: false,
   max_items: 1000,
   strip_size: 340,
   appearance: "auto",
@@ -40,7 +38,7 @@ export const DEFAULT_PREFS: Prefs = {
 };
 
 const EDITABLE: (keyof Prefs)[] = [
-  "layout", "shortcut", "win_v", "autostart", "max_items", "strip_size", "appearance",
+  "layout", "shortcut", "autostart", "max_items", "strip_size", "appearance",
   "keep_open_after_paste", "default_paste", "language",
   "show_capture_toggle", "capture_protected", "auto_clean_months",
 ];
@@ -350,16 +348,6 @@ export default function Settings({ prefs, t, onClose, onSaved, onDirty }: Props)
               {capturing ? t("shortcut_capture") : draft.shortcut.replace(/\+/g, " + ")}
             </button>
           </div>
-          <label className="field">
-            <span>{t("win_v")}</span>
-            <input
-              type="checkbox"
-              className="switch"
-              checked={draft.win_v}
-              onChange={(e) => set("win_v", e.target.checked)}
-            />
-          </label>
-          <p className="hint">{t("win_v_hint")}</p>
           <div className="field">
             <span>{t("default_paste")}</span>
             {segment(draft.default_paste, [["rich", t("tab_rich")], ["plain", t("tab_plain")]], (v) =>

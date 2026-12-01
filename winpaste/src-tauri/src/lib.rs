@@ -3,7 +3,6 @@ mod db;
 mod i18n;
 mod settings;
 mod sync;
-mod winkey;
 
 use rusqlite::{params, Connection, OptionalExtension};
 use settings::Settings;
@@ -443,10 +442,6 @@ fn set_settings(app: AppHandle, state: St, settings: Settings) -> Result<(), Str
         }
     }
 
-    if new.win_v != old.win_v {
-        winkey::set_enabled(&app, new.win_v);
-    }
-
     if new.autostart != old.autostart {
         let al = app.autolaunch();
         let r = if new.autostart { al.enable() } else { al.disable() };
@@ -789,7 +784,6 @@ pub fn run() {
                 popup_rect: Mutex::new(None),
             });
             app.manage(state.clone());
-            winkey::set_enabled(app.handle(), state.settings.lock().unwrap().win_v);
             clip::start_listener(app.handle().clone(), state.clone());
             clip::start_focus_tracker(state.clone());
             sync::start_loop(app.handle().clone(), state.clone());

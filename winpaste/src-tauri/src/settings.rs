@@ -12,9 +12,6 @@ pub struct Settings {
     pub layout: String,
     pub shortcut: String,
     pub autostart: bool,
-    /// Remplace Win + V (historique de Windows) par WinPaste. Propre à chaque PC.
-    #[serde(default)]
-    pub win_v: bool,
     pub max_items: i64,
     /// Épaisseur de la barre en pixels logiques.
     pub strip_size: u32,
@@ -74,7 +71,6 @@ impl Default for Settings {
             layout: "popup".into(),
             shortcut: DEFAULT_SHORTCUT.into(),
             autostart: false,
-            win_v: false,
             max_items: 1000,
             strip_size: 340,
             appearance: "auto".into(),
