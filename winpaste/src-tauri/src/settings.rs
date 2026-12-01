@@ -30,6 +30,9 @@ pub struct Settings {
     pub language: String,
     /// Affiche dans la fenêtre l'icône On/Off de la capture du presse-papier.
     pub show_capture_toggle: bool,
+    /// Affiche une vignette agrandie quand la souris survole une image de la liste.
+    #[serde(default = "default_true")]
+    pub image_preview: bool,
     /// Copie aussi les contenus que l'application source demande de ne pas enregistrer (mots de passe).
     #[serde(default)]
     pub capture_protected: bool,
@@ -54,11 +57,17 @@ pub struct SyncedSettings {
     pub language: String,
     #[serde(default)]
     pub show_capture_toggle: bool,
+    #[serde(default = "default_true")]
+    pub image_preview: bool,
     #[serde(default)]
     pub capture_protected: bool,
     #[serde(default = "default_clean_months")]
     pub auto_clean_months: u32,
     pub updated_at: i64,
+}
+
+fn default_true() -> bool {
+    true
 }
 
 fn default_clean_months() -> u32 {
@@ -81,6 +90,7 @@ impl Default for Settings {
             default_paste: "rich".into(),
             language: "auto".into(),
             show_capture_toggle: false,
+            image_preview: true,
             capture_protected: false,
             auto_clean_months: default_clean_months(),
             settings_updated_at: 0,
@@ -112,6 +122,7 @@ impl Settings {
             default_paste: self.default_paste.clone(),
             language: self.language.clone(),
             show_capture_toggle: self.show_capture_toggle,
+            image_preview: self.image_preview,
             capture_protected: self.capture_protected,
             auto_clean_months: self.auto_clean_months,
             updated_at: self.settings_updated_at,
@@ -128,6 +139,7 @@ impl Settings {
         self.default_paste = r.default_paste.clone();
         self.language = r.language.clone();
         self.show_capture_toggle = r.show_capture_toggle;
+        self.image_preview = r.image_preview;
         self.capture_protected = r.capture_protected;
         self.auto_clean_months = r.auto_clean_months;
         self.settings_updated_at = r.updated_at;

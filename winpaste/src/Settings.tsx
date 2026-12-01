@@ -18,6 +18,7 @@ export type Prefs = {
   default_paste: "rich" | "plain";
   language: string;
   show_capture_toggle: boolean;
+  image_preview: boolean;
   capture_protected: boolean;
   auto_clean_months: number;
 };
@@ -33,6 +34,7 @@ export const DEFAULT_PREFS: Prefs = {
   default_paste: "rich",
   language: "auto",
   show_capture_toggle: false,
+  image_preview: true,
   capture_protected: false,
   auto_clean_months: 6,
 };
@@ -40,7 +42,7 @@ export const DEFAULT_PREFS: Prefs = {
 const EDITABLE: (keyof Prefs)[] = [
   "layout", "shortcut", "autostart", "max_items", "strip_size", "appearance",
   "keep_open_after_paste", "default_paste", "language",
-  "show_capture_toggle", "capture_protected", "auto_clean_months",
+  "show_capture_toggle", "image_preview", "capture_protected", "auto_clean_months",
 ];
 
 type SyncStatus = {
@@ -375,6 +377,16 @@ export default function Settings({ prefs, t, onClose, onSaved, onDirty }: Props)
             />
           </label>
           <p className="hint">{t("show_capture_hint")}</p>
+          <label className="field">
+            <span>{t("image_preview")}</span>
+            <input
+              type="checkbox"
+              className="switch"
+              checked={draft.image_preview}
+              onChange={(e) => set("image_preview", e.target.checked)}
+            />
+          </label>
+          <p className="hint">{t("image_preview_hint")}</p>
           <label className="field">
             <span>{t("autostart")}</span>
             <input

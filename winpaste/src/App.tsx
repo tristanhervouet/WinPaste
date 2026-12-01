@@ -104,6 +104,14 @@ export default function App() {
   const [menu, setMenu] = useState<Menu | null>(null);
   const [hex, setHex] = useState("");
   const [toast, setToast] = useState("");
+  // Aperçu agrandi d'une image survolée : position (en pixels de la fenêtre) calculée au survol.
+  const [peek, setPeek] = useState<{ it: Item; left: number; top: number; above: boolean } | null>(null);
+  const peekTimer = useRef<number | undefined>(undefined);
+  // La liste change (recherche, dossier, nouvel élément) : l'aperçu n'a plus de raison d'être.
+  useEffect(() => {
+    window.clearTimeout(peekTimer.current);
+    setPeek(null);
+  }, [items, scope]);
   const searchRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const settingsDirty = useRef(false);
@@ -395,6 +403,26 @@ export default function App() {
     const parent = f.parent_id ? ov.folders.find((p) => p.id === f.parent_id) : undefined;
     return parent ? `${parent.name} › ${f.name}` : f.name;
   };
+  const hidePeek = () => {
+    window.clearTimeout(peekTimer.current);
+    setPeek(null);
+  };
+  const peekProps = (it: Item) =>
+    prefs.image_preview && it.kind === "image"
+      ? {
+          onMouseEnter: (e: React.MouseEvent<HTMLElement>) => {
+            const r = e.currentTarget.getBoundingClientRect();
+            window.clearTimeout(peekTimer.current);
+            peekTimer.current = window.setTimeout(() => {
+              // Sous la ligne ; au-dessus s'il n'y a pas assez de place.
+              const above = r.bottom + 270 > window.innerHeight && r.top > 280;
+              setPeek({ it, left: Math.max(8, Math.min(r.left + 8, window.innerWidth - 280)), top: above ? r.top - 4 : r.bottom + 4, above });
+            }, 1000);
+          },
+          onMouseLeave: hidePeek,
+        }
+      : { onMouseEnter: hidePeek };
+
   const imageSrc = (it: Item) =>
     imagesDir ? convertFileSrc(`${imagesDir}\\${it.hash}.png`) : it.preview;
 
@@ -708,6 +736,7 @@ export default function App() {
     <div
       key={it.id}
       className={`clip ${i === sel ? "on" : ""}`}
+      {...peekProps(it)}
       onMouseMove={() => i !== sel && setSel(i)}
       onClick={(e) => clickItem(e, it)}
       onContextMenu={(e) => openItemMenu(e, it)}
@@ -1193,6 +1222,12 @@ export default function App() {
         )}
 
         {renderMenu()}
+        {peek && prefs.image_preview && (
+          <div className="peek" style={{ left: peek.left, top: peek.top, transform: peek.above ? "translateY(-100%)" : undefined }} aria-hidden="true">
+            <img src={imageSrc(peek.it)} alt="" onError={(e) => ((e.target as HTMLImageElement).src = peek.it.preview)} />
+            <span>{peek.it.meta}</span>
+          </div>
+        )}
         {toast && <div className="toast" role="status">{toast}</div>}
       </div>
     </div>
