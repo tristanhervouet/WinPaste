@@ -3,6 +3,7 @@ mod db;
 mod i18n;
 mod settings;
 mod sync;
+mod winkey;
 
 use rusqlite::{params, Connection, OptionalExtension};
 use settings::Settings;
@@ -442,6 +443,10 @@ fn set_settings(app: AppHandle, state: St, settings: Settings) -> Result<(), Str
         }
     }
 
+    if new.win_v != old.win_v {
+        winkey::set_enabled(&app, new.win_v);
+    }
+
     if new.autostart != old.autostart {
         let al = app.autolaunch();
         let r = if new.autostart { al.enable() } else { al.disable() };
@@ -573,6 +578,39 @@ fn set_window_mode(app: AppHandle, state: St, popup: bool) {
     apply_geometry(&app);
 }
 
+/// Position écran du point d'insertion du texte de la fenêtre active : (x, haut, bas).
+/// Beaucoup d'applications (navigateurs, éditeurs maison) ne le signalent pas : on renvoie alors None.
+fn text_caret() -> Option<(i32, i32, i32)> {
+    use windows::Win32::Foundation::POINT;
+    use windows::Win32::Graphics::Gdi::ClientToScreen;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        GetForegroundWindow, GetGUIThreadInfo, GetWindowThreadProcessId, GUITHREADINFO,
+    };
+    unsafe {
+        let fg = GetForegroundWindow();
+        if fg.is_invalid() {
+            return None;
+        }
+        let tid = GetWindowThreadProcessId(fg, None);
+        let mut gi = GUITHREADINFO { cbSize: std::mem::size_of::<GUITHREADINFO>() as u32, ..Default::default() };
+        GetGUIThreadInfo(tid, &mut gi).ok()?;
+        let r = gi.rcCaret;
+        if gi.hwndCaret.is_invalid() || (r.right <= r.left && r.bottom <= r.top) {
+            return None;
+        }
+        let mut top = POINT { x: r.left, y: r.top };
+        let mut bottom = POINT { x: r.left, y: r.bottom };
+        if !ClientToScreen(gi.hwndCaret, &mut top).as_bool() || !ClientToScreen(gi.hwndCaret, &mut bottom).as_bool() {
+            return None;
+        }
+        // (0, 0) : ce que renvoient les applications qui n'ont pas de vrai point d'insertion.
+        if top.x == 0 && top.y == 0 {
+            return None;
+        }
+        Some((top.x, top.y, bottom.y))
+    }
+}
+
 fn apply_geometry(app: &AppHandle) {
     let Some(w) = app.get_webview_window("main") else { return };
     let state = app.state::<Arc<AppState>>();
@@ -597,14 +635,21 @@ fn apply_geometry(app: &AppHandle) {
         "compact" => {
             let ww = ((400.0 * sf) as i32).min(pw);
             let hh = ((560.0 * sf) as i32).min(ph);
-            let (cx, cy) = app
-                .cursor_position()
-                .map(|p| (p.x as i32, p.y as i32))
-                .unwrap_or((px + pw / 2, py + ph / 2));
-            let gap = (14.0 * sf) as i32;
-            let x = (cx + gap).clamp(px, px + pw - ww);
-            // Sous le curseur si la place suffit, sinon au-dessus.
-            let y = if cy + gap + hh <= py + ph { cy + gap } else { (cy - gap - hh).max(py) };
+            let gap = (6.0 * sf) as i32;
+            // Près du point d'insertion du texte si l'application le signale, sinon près de la souris.
+            let (x, top, bottom) = match text_caret() {
+                Some(c) => c,
+                None => {
+                    let (mx, my) = app
+                        .cursor_position()
+                        .map(|p| (p.x as i32, p.y as i32))
+                        .unwrap_or((px + pw / 2, py + ph / 2));
+                    (mx, my, my + (14.0 * sf) as i32)
+                }
+            };
+            let x = x.clamp(px, (px + pw - ww).max(px));
+            // Sous la ligne de saisie si la place suffit, sinon au-dessus.
+            let y = if bottom + gap + hh <= py + ph { bottom + gap } else { (top - gap - hh).max(py) };
             (x, y, ww, hh)
         }
         "bottom" => (px, py + ph - t, pw, t),
@@ -744,6 +789,7 @@ pub fn run() {
                 popup_rect: Mutex::new(None),
             });
             app.manage(state.clone());
+            winkey::set_enabled(app.handle(), state.settings.lock().unwrap().win_v);
             clip::start_listener(app.handle().clone(), state.clone());
             clip::start_focus_tracker(state.clone());
             sync::start_loop(app.handle().clone(), state.clone());
