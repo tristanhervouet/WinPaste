@@ -243,6 +243,12 @@ kbd {
   display: flex; flex-direction: column; align-items: center; gap: 4px;
 }
 .peek img { display: block; max-width: 260px; max-height: 220px; border-radius: 9px; object-fit: contain; background: var(--field); }
+.peek-text {
+  margin: 0; padding: 4px 6px; max-width: min(380px, calc(100vw - 32px)); max-height: 200px; overflow: hidden;
+  font: 400 12.5px/1.45 var(--font); color: var(--fg);
+  white-space: pre-wrap; overflow-wrap: anywhere;
+  mask-image: linear-gradient(to bottom, #000 85%, transparent);
+}
 .peek span { font: 500 11px var(--mono); color: var(--muted); }
 
 .toast {

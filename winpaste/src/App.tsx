@@ -3,7 +3,7 @@ import { invoke, convertFileSrc } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import Settings, { Prefs, DEFAULT_PREFS } from "./Settings";
 import Editor from "./Editor";
-import { checkForUpdate, pendingUpdate } from "./updater";
+import { checkForUpdate, onUpdateFound, pendingUpdate } from "./updater";
 import { errorText, makeT } from "./i18n";
 
 type Item = {
@@ -247,27 +247,26 @@ export default function App() {
     window.setTimeout(() => setToast(""), ms);
   };
 
-  // Vérifie les mises à jour au démarrage puis toutes les 6 h ; la mise à jour se lance depuis les réglages.
+  // Vérifie les mises à jour au démarrage puis toutes les heures. Toute découverte (y compris
+  // via « Rechercher » dans les réglages) allume le point orange et le bandeau.
   useEffect(() => {
     let told = "";
-    const run = async () => {
-      try {
-        const u = await checkForUpdate();
-        if (u) {
-          setUpdateVersion(u.version);
-          invoke("set_update_badge", { on: true }).catch(() => {});
-          if (u.version !== told) {
-            told = u.version;
-            setBannerHidden(false);
-          }
-        }
-      } catch {
-        /* hors ligne ou dépôt injoignable : on réessaiera plus tard */
+    const off = onUpdateFound((u) => {
+      setUpdateVersion(u.version);
+      invoke("set_update_badge", { on: true }).catch(() => {});
+      if (u.version !== told) {
+        told = u.version;
+        setBannerHidden(false);
       }
-    };
+    });
+    const run = () =>
+      checkForUpdate().catch(() => {
+        /* hors ligne ou dépôt injoignable : on réessaiera plus tard */
+      });
     const first = window.setTimeout(run, 15_000);
-    const every = window.setInterval(run, 6 * 3600 * 1000);
+    const every = window.setInterval(run, 3600 * 1000);
     return () => {
+      off();
       window.clearTimeout(first);
       window.clearInterval(every);
     };
@@ -407,16 +406,22 @@ export default function App() {
     window.clearTimeout(peekTimer.current);
     setPeek(null);
   };
+  // Les textes trop longs pour la ligne ont aussi droit à un aperçu (un extrait plus long).
+  const peekable = (it: Item) =>
+    it.kind === "image" || ((it.kind === "text" || it.kind === "link") && (it.text.length > 40 || it.text.includes("\n")));
   const peekProps = (it: Item) =>
-    prefs.image_preview && it.kind === "image"
+    prefs.image_preview && peekable(it)
       ? {
           onMouseEnter: (e: React.MouseEvent<HTMLElement>) => {
             const r = e.currentTarget.getBoundingClientRect();
             window.clearTimeout(peekTimer.current);
             peekTimer.current = window.setTimeout(() => {
               // Sous la ligne ; au-dessus s'il n'y a pas assez de place.
-              const above = r.bottom + 270 > window.innerHeight && r.top > 280;
-              setPeek({ it, left: Math.max(8, Math.min(r.left + 8, window.innerWidth - 280)), top: above ? r.top - 4 : r.bottom + 4, above });
+              const img = it.kind === "image";
+              const w = img ? 280 : Math.min(380, window.innerWidth - 16);
+              const room = img ? 270 : 220;
+              const above = r.bottom + room > window.innerHeight && r.top > room + 10;
+              setPeek({ it, left: Math.max(8, Math.min(r.left + 8, window.innerWidth - w - 8)), top: above ? r.top - 4 : r.bottom + 4, above });
             }, 1000);
           },
           onMouseLeave: hidePeek,
@@ -1224,8 +1229,14 @@ export default function App() {
         {renderMenu()}
         {peek && prefs.image_preview && (
           <div className="peek" style={{ left: peek.left, top: peek.top, transform: peek.above ? "translateY(-100%)" : undefined }} aria-hidden="true">
-            <img src={imageSrc(peek.it)} alt="" onError={(e) => ((e.target as HTMLImageElement).src = peek.it.preview)} />
-            <span>{peek.it.meta}</span>
+            {peek.it.kind === "image" ? (
+              <>
+                <img src={imageSrc(peek.it)} alt="" onError={(e) => ((e.target as HTMLImageElement).src = peek.it.preview)} />
+                <span>{peek.it.meta}</span>
+              </>
+            ) : (
+              <p className="peek-text">{peek.it.text.length > 700 ? `${peek.it.text.slice(0, 700).trimEnd()}…` : peek.it.text}</p>
+            )}
           </div>
         )}
         {toast && <div className="toast" role="status">{toast}</div>}

@@ -762,6 +762,11 @@ pub fn run() {
             let conn = db::open(&dir.join("winpaste.db"))?;
             let settings = Settings::load(&dir.join("settings.json")).sanitize();
             let shortcut_str = settings.shortcut.clone();
+            // Une mise à jour (désinstallation de l'ancienne version) peut effacer l'entrée de
+            // démarrage de Windows : on la recrée si l'option est cochée.
+            if settings.autostart && !app.autolaunch().is_enabled().unwrap_or(false) {
+                let _ = app.autolaunch().enable();
+            }
             // Garde l'identifiant de cet ordinateur d'un lancement à l'autre.
             let _ = settings.save(&dir.join("settings.json"));
             let sync_rt = sync::Runtime {

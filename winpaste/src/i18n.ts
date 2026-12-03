@@ -19,8 +19,8 @@ const fr = {
   show_capture: "Afficher l'icône On/Off de la capture",
   show_capture_hint:
     "Ajoute dans la fenêtre une icône pour suspendre ou reprendre la copie des éléments dans l'historique. La même commande reste disponible dans le menu de l'icône de la zone de notification.",
-  image_preview: "Aperçu des images au survol",
-  image_preview_hint: "Affiche une vignette agrandie par-dessus la liste quand la souris reste une seconde sur une image copiée.",
+  image_preview: "Aperçu au survol",
+  image_preview_hint: "Quand la souris reste une seconde sur un élément, affiche une vignette agrandie des images ou un extrait plus long des textes.",
   sync_btn_tip: "Synchroniser maintenant",
   sync_done: "Synchronisation terminée",
   settings: "Réglages",
@@ -223,8 +223,8 @@ const en: Dict = {
   show_capture: "Show the capture On/Off icon",
   show_capture_hint:
     "Adds an icon to the window to pause or resume saving copied items to the history. The same command stays available in the tray icon menu.",
-  image_preview: "Preview images on hover",
-  image_preview_hint: "Shows an enlarged thumbnail over the list when the mouse rests on a copied image for a second.",
+  image_preview: "Preview on hover",
+  image_preview_hint: "When the mouse rests on an item for a second, shows an enlarged thumbnail of images or a longer excerpt of text.",
   sync_btn_tip: "Sync now",
   sync_done: "Sync complete",
   settings: "Settings",

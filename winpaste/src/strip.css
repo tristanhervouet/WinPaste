@@ -204,6 +204,12 @@
 .rich table { border-collapse: collapse; }
 .rich td, .rich th { border: 1px solid var(--glass-line); padding: 3px 6px; }
 .warn-hint { color: var(--warn); }
+/* Nom du réglage bien lisible, description plus discrète et collée à son réglage,
+   puis un peu d'air avant le réglage suivant. */
+.settings .field > span:first-child { font-weight: 600; font-size: 13.5px; }
+.settings .hint { font-size: 12px; line-height: 1.45; }
+.settings .field + .hint { margin-top: -8px; }
+.settings .hint + .field, .settings .hint + label.field { margin-top: 8px; }
 .dialog.edit textarea { height: 230px; }
 
 .dialog.unsaved { width: min(400px, 100%); gap: 10px; }
