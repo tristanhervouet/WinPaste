@@ -183,7 +183,7 @@ fn capture(app: &AppHandle, state: &AppState) {
 fn finish(app: &AppHandle, state: &AppState, conn: &rusqlite::Connection) {
     let (keep, syncing, sounds) = {
         let s = state.settings.lock().unwrap();
-        (s.max_items, s.sync_enabled, s.sounds)
+        (s.max_items, s.sync_enabled, s.sound_copy)
     };
     if sounds {
         crate::sound::play_copy();

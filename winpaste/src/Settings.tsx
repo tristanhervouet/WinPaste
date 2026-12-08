@@ -21,7 +21,8 @@ export type Prefs = {
   image_preview: boolean;
   capture_protected: boolean;
   auto_clean_months: number;
-  sounds: boolean;
+  sound_copy: boolean;
+  sound_paste: boolean;
 };
 
 export const DEFAULT_PREFS: Prefs = {
@@ -38,13 +39,14 @@ export const DEFAULT_PREFS: Prefs = {
   image_preview: true,
   capture_protected: false,
   auto_clean_months: 6,
-  sounds: false,
+  sound_copy: false,
+  sound_paste: false,
 };
 
 const EDITABLE: (keyof Prefs)[] = [
   "layout", "shortcut", "autostart", "max_items", "strip_size", "appearance",
   "keep_open_after_paste", "default_paste", "language",
-  "show_capture_toggle", "image_preview", "capture_protected", "auto_clean_months", "sounds",
+  "show_capture_toggle", "image_preview", "capture_protected", "auto_clean_months", "sound_copy", "sound_paste",
 ];
 
 type SyncStatus = {
@@ -390,15 +392,25 @@ export default function Settings({ prefs, t, onClose, onSaved, onDirty }: Props)
           </label>
           <p className="hint">{t("image_preview_hint")}</p>
           <label className="field">
-            <span>{t("sounds")}</span>
+            <span>{t("sound_copy")}</span>
             <input
               type="checkbox"
               className="switch"
-              checked={draft.sounds}
-              onChange={(e) => set("sounds", e.target.checked)}
+              checked={draft.sound_copy}
+              onChange={(e) => set("sound_copy", e.target.checked)}
             />
           </label>
-          <p className="hint">{t("sounds_hint")}</p>
+          <p className="hint">{t("sound_copy_hint")}</p>
+          <label className="field">
+            <span>{t("sound_paste")}</span>
+            <input
+              type="checkbox"
+              className="switch"
+              checked={draft.sound_paste}
+              onChange={(e) => set("sound_paste", e.target.checked)}
+            />
+          </label>
+          <p className="hint">{t("sound_paste_hint")}</p>
           <label className="field">
             <span>{t("autostart")}</span>
             <input

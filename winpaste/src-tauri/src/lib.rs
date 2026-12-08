@@ -78,7 +78,7 @@ fn overview(state: St) -> Result<db::Overview, String> {
 fn paste_item(app: AppHandle, state: St, id: String, mode: String) -> Result<(), String> {
     let (keep_open, default_plain, sounds) = {
         let s = state.settings.lock().unwrap();
-        (s.keep_open_after_paste, s.default_paste == "plain", s.sounds)
+        (s.keep_open_after_paste, s.default_paste == "plain", s.sound_paste)
     };
     let plain = match mode.as_str() {
         "plain" => true,
@@ -453,6 +453,7 @@ fn set_settings(app: AppHandle, state: St, settings: Settings) -> Result<(), Str
     }
 
     new.save(&state.dir.join("settings.json")).map_err(err)?;
+    sound::watch_pastes(new.sound_paste);
     *state.settings.lock().unwrap() = new;
     apply_tray_language(&app);
     apply_taskbar(&app);
@@ -485,6 +486,7 @@ pub(crate) fn apply_synced_settings(app: &AppHandle, old: &Settings) {
             let _ = s.save(&state.dir.join("settings.json"));
         }
     }
+    sound::watch_pastes(state.settings.lock().unwrap().sound_paste);
     apply_tray_language(app);
     apply_taskbar(app);
     let _ = app.emit("settings-changed", ());
@@ -765,6 +767,7 @@ pub fn run() {
             std::fs::create_dir_all(dir.join("images"))?;
             let conn = db::open(&dir.join("winpaste.db"))?;
             let settings = Settings::load(&dir.join("settings.json")).sanitize();
+            sound::watch_pastes(settings.sound_paste);
             let shortcut_str = settings.shortcut.clone();
             // Une mise à jour (désinstallation de l'ancienne version) peut effacer l'entrée de
             // démarrage de Windows : on la recrée si l'option est cochée.

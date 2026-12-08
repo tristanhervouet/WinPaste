@@ -39,9 +39,15 @@ pub struct Settings {
     /// Supprime automatiquement l'historique plus ancien que ce nombre de mois (0 = jamais).
     #[serde(default = "default_clean_months")]
     pub auto_clean_months: u32,
-    /// Joue un petit bruit à la copie et un autre au collage.
+    /// Joue un petit bruit quand un élément entre dans l'historique.
     #[serde(default)]
-    pub sounds: bool,
+    pub sound_copy: bool,
+    /// Joue un petit bruit à chaque collage (Ctrl+V, Maj+Inser ou depuis WinPaste).
+    #[serde(default)]
+    pub sound_paste: bool,
+    /// Ancienne option unique de la version 0.2.5, convertie au chargement.
+    #[serde(default, skip_serializing)]
+    pub sounds: Option<bool>,
     /// Date de la dernière modification des réglages synchronisés (la plus récente gagne).
     pub settings_updated_at: i64,
 }
@@ -67,7 +73,12 @@ pub struct SyncedSettings {
     #[serde(default = "default_clean_months")]
     pub auto_clean_months: u32,
     #[serde(default)]
-    pub sounds: bool,
+    pub sound_copy: bool,
+    #[serde(default)]
+    pub sound_paste: bool,
+    /// Envoyé par la version 0.2.5 à la place des deux options ci-dessus.
+    #[serde(default, skip_serializing)]
+    pub sounds: Option<bool>,
     pub updated_at: i64,
 }
 
@@ -98,7 +109,9 @@ impl Default for Settings {
             image_preview: true,
             capture_protected: false,
             auto_clean_months: default_clean_months(),
-            sounds: false,
+            sound_copy: false,
+            sound_paste: false,
+            sounds: None,
             settings_updated_at: 0,
         }
     }
@@ -113,6 +126,11 @@ impl Settings {
         // Migration : les anciens raccourcis par défaut (Ctrl+Maj+V, en conflit avec le collage en texte brut, puis Alt+Maj+V) passent à Alt+V.
         if OLD_DEFAULT_SHORTCUTS.contains(&s.shortcut.as_str()) {
             s.shortcut = DEFAULT_SHORTCUT.into();
+        }
+        // Migration : l'option unique « sons » de la 0.2.5 active les deux nouveaux sons.
+        if s.sounds.take() == Some(true) {
+            s.sound_copy = true;
+            s.sound_paste = true;
         }
         s
     }
@@ -131,7 +149,9 @@ impl Settings {
             image_preview: self.image_preview,
             capture_protected: self.capture_protected,
             auto_clean_months: self.auto_clean_months,
-            sounds: self.sounds,
+            sound_copy: self.sound_copy,
+            sound_paste: self.sound_paste,
+            sounds: None,
             updated_at: self.settings_updated_at,
         }
     }
@@ -149,7 +169,12 @@ impl Settings {
         self.image_preview = r.image_preview;
         self.capture_protected = r.capture_protected;
         self.auto_clean_months = r.auto_clean_months;
-        self.sounds = r.sounds;
+        self.sound_copy = r.sound_copy;
+        self.sound_paste = r.sound_paste;
+        if r.sounds == Some(true) {
+            self.sound_copy = true;
+            self.sound_paste = true;
+        }
         self.settings_updated_at = r.updated_at;
     }
 
