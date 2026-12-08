@@ -39,6 +39,9 @@ pub struct Settings {
     /// Supprime automatiquement l'historique plus ancien que ce nombre de mois (0 = jamais).
     #[serde(default = "default_clean_months")]
     pub auto_clean_months: u32,
+    /// Joue un petit bruit à la copie et un autre au collage.
+    #[serde(default)]
+    pub sounds: bool,
     /// Date de la dernière modification des réglages synchronisés (la plus récente gagne).
     pub settings_updated_at: i64,
 }
@@ -63,6 +66,8 @@ pub struct SyncedSettings {
     pub capture_protected: bool,
     #[serde(default = "default_clean_months")]
     pub auto_clean_months: u32,
+    #[serde(default)]
+    pub sounds: bool,
     pub updated_at: i64,
 }
 
@@ -93,6 +98,7 @@ impl Default for Settings {
             image_preview: true,
             capture_protected: false,
             auto_clean_months: default_clean_months(),
+            sounds: false,
             settings_updated_at: 0,
         }
     }
@@ -125,6 +131,7 @@ impl Settings {
             image_preview: self.image_preview,
             capture_protected: self.capture_protected,
             auto_clean_months: self.auto_clean_months,
+            sounds: self.sounds,
             updated_at: self.settings_updated_at,
         }
     }
@@ -142,6 +149,7 @@ impl Settings {
         self.image_preview = r.image_preview;
         self.capture_protected = r.capture_protected;
         self.auto_clean_months = r.auto_clean_months;
+        self.sounds = r.sounds;
         self.settings_updated_at = r.updated_at;
     }
 

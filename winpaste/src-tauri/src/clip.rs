@@ -181,10 +181,13 @@ fn capture(app: &AppHandle, state: &AppState) {
 }
 
 fn finish(app: &AppHandle, state: &AppState, conn: &rusqlite::Connection) {
-    let (keep, syncing) = {
+    let (keep, syncing, sounds) = {
         let s = state.settings.lock().unwrap();
-        (s.max_items, s.sync_enabled)
+        (s.max_items, s.sync_enabled, s.sounds)
     };
+    if sounds {
+        crate::sound::play_copy();
+    }
     if !syncing {
         let _ = db::purge_deleted(conn);
     }

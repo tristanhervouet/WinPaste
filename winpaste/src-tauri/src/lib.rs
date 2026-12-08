@@ -2,6 +2,7 @@ mod clip;
 mod db;
 mod i18n;
 mod settings;
+mod sound;
 mod sync;
 
 use rusqlite::{params, Connection, OptionalExtension};
@@ -75,9 +76,9 @@ fn overview(state: St) -> Result<db::Overview, String> {
 /// `mode` : "plain" (texte brut), "rich" (texte enrichi) ou "default" (réglage de l'utilisateur).
 #[tauri::command]
 fn paste_item(app: AppHandle, state: St, id: String, mode: String) -> Result<(), String> {
-    let (keep_open, default_plain) = {
+    let (keep_open, default_plain, sounds) = {
         let s = state.settings.lock().unwrap();
-        (s.keep_open_after_paste, s.default_paste == "plain")
+        (s.keep_open_after_paste, s.default_paste == "plain", s.sounds)
     };
     let plain = match mode.as_str() {
         "plain" => true,
@@ -95,6 +96,9 @@ fn paste_item(app: AppHandle, state: St, id: String, mode: String) -> Result<(),
         clip::focus_window(prev);
         std::thread::sleep(std::time::Duration::from_millis(90));
         clip::send_ctrl_v();
+        if sounds {
+            sound::play_paste();
+        }
     });
     let _ = app.emit("clipboard-changed", ());
     Ok(())
