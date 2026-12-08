@@ -251,6 +251,21 @@
 .layout-card:not(.on) { border-color: var(--ctl-line); }
 .tb { border-color: var(--ctl-line); }
 
+/* Boutons secondaires : un contour et un léger fond pour qu'ils se détachent du verre. */
+.btn.ghost { border: 1.5px solid var(--ctl-line); background: var(--ctl-off); padding: 7.5px 12.5px; }
+.btn.ghost:hover:not(:disabled) { background: var(--accent-soft); border-color: var(--accent); }
+.btn.ghost.danger { border-color: color-mix(in srgb, var(--warn) 55%, transparent); background: var(--warn-soft); }
+.btn.ghost.danger:hover:not(:disabled) { background: color-mix(in srgb, var(--warn) 26%, transparent); border-color: var(--warn); }
+
+/* Ascenseurs : une poignée sombre en mode clair, claire en mode sombre. */
+.list::-webkit-scrollbar-thumb, .side::-webkit-scrollbar-thumb, .settings-body::-webkit-scrollbar-thumb,
+.picklist::-webkit-scrollbar-thumb { background: var(--ctl-line); border-radius: 8px; }
+.list::-webkit-scrollbar-thumb:hover, .side::-webkit-scrollbar-thumb:hover, .settings-body::-webkit-scrollbar-thumb:hover,
+.picklist::-webkit-scrollbar-thumb:hover { background: var(--muted); }
+.list::-webkit-scrollbar-track, .side::-webkit-scrollbar-track, .settings-body::-webkit-scrollbar-track,
+.picklist::-webkit-scrollbar-track { background: var(--ctl-off); border-radius: 8px; }
+.picklist::-webkit-scrollbar { width: 8px; }
+
 .settings .toast { bottom: 76px; z-index: 70; }
 .layout-popup .body { padding-bottom: 14px; }
 
