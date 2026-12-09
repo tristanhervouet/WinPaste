@@ -45,6 +45,12 @@ pub struct Settings {
     /// Joue un petit bruit à chaque collage (Ctrl+V, Maj+Inser ou depuis WinPaste).
     #[serde(default)]
     pub sound_paste: bool,
+    /// Affiche une petite notification à côté de l'endroit où l'on copie.
+    #[serde(default)]
+    pub notify_copy: bool,
+    /// Affiche une petite notification à côté de l'endroit où l'on colle.
+    #[serde(default)]
+    pub notify_paste: bool,
     /// Ancienne option unique de la version 0.2.5, convertie au chargement.
     #[serde(default, skip_serializing)]
     pub sounds: Option<bool>,
@@ -76,7 +82,11 @@ pub struct SyncedSettings {
     pub sound_copy: bool,
     #[serde(default)]
     pub sound_paste: bool,
-    /// Envoyé par la version 0.2.5 à la place des deux options ci-dessus.
+    #[serde(default)]
+    pub notify_copy: bool,
+    #[serde(default)]
+    pub notify_paste: bool,
+    /// Envoyé par la version 0.2.5 à la place des deux options de son.
     #[serde(default, skip_serializing)]
     pub sounds: Option<bool>,
     pub updated_at: i64,
@@ -111,6 +121,8 @@ impl Default for Settings {
             auto_clean_months: default_clean_months(),
             sound_copy: false,
             sound_paste: false,
+            notify_copy: false,
+            notify_paste: false,
             sounds: None,
             settings_updated_at: 0,
         }
@@ -151,6 +163,8 @@ impl Settings {
             auto_clean_months: self.auto_clean_months,
             sound_copy: self.sound_copy,
             sound_paste: self.sound_paste,
+            notify_copy: self.notify_copy,
+            notify_paste: self.notify_paste,
             sounds: None,
             updated_at: self.settings_updated_at,
         }
@@ -171,6 +185,8 @@ impl Settings {
         self.auto_clean_months = r.auto_clean_months;
         self.sound_copy = r.sound_copy;
         self.sound_paste = r.sound_paste;
+        self.notify_copy = r.notify_copy;
+        self.notify_paste = r.notify_paste;
         if r.sounds == Some(true) {
             self.sound_copy = true;
             self.sound_paste = true;

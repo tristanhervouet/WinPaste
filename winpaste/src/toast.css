@@ -1,0 +1,35 @@
+/* Notification « Copié » / « Collé » : une pastille compacte sur fond transparent. */
+html, body.toast-body { background: transparent !important; overflow: hidden; }
+body.toast-body { margin: 0; padding: 6px; box-sizing: border-box; }
+
+.toast-pill {
+  display: inline-flex; align-items: center; gap: 8px; max-width: calc(100vw - 14px);
+  padding: 7px 14px 7px 8px; border-radius: 999px; box-sizing: border-box;
+  font: 500 12.5px var(--font); color: var(--fg); white-space: nowrap;
+  background: rgba(255, 255, 255, 0.97); border: 1px solid rgba(22, 32, 42, 0.14);
+  box-shadow: 0 4px 14px rgba(22, 32, 42, 0.18);
+  animation: toast-life 1.6s ease forwards;
+}
+.toast-pill[hidden] { display: none; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .toast-pill { background: rgba(30, 38, 54, 0.97); border-color: rgba(255, 255, 255, 0.14); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45); }
+}
+:root[data-theme="dark"] .toast-pill { background: rgba(30, 38, 54, 0.97); border-color: rgba(255, 255, 255, 0.14); box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45); }
+
+.toast-icon {
+  flex: none; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--accent); color: var(--accent-fg);
+}
+.toast-icon svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.toast-label { font-weight: 700; }
+.toast-pill .i-cut, .toast-pill.cut .i-check { display: none; }
+.toast-pill.cut .i-cut { display: block; }
+.toast-pill.cut .toast-icon { background: var(--warn); color: #fff; }
+.toast-detail { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
+
+@keyframes toast-life {
+  0% { opacity: 0; transform: translateY(-4px) scale(0.96); }
+  10% { opacity: 1; transform: none; }
+  80% { opacity: 1; transform: none; }
+  100% { opacity: 0; transform: translateY(-2px); }
+}

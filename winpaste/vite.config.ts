@@ -29,4 +29,10 @@ export default defineConfig(() => ({
       ignored: ["**/src-tauri/**"],
     },
   },
+  // Deux pages : la fenêtre principale et la notification « Copié » / « Collé ».
+  build: {
+    rollupOptions: {
+      input: { main: "index.html", toast: "toast.html" },
+    },
+  },
 }));

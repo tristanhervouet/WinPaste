@@ -3,6 +3,7 @@ mod db;
 mod i18n;
 mod settings;
 mod sound;
+mod toast;
 mod sync;
 
 use rusqlite::{params, Connection, OptionalExtension};
@@ -76,9 +77,9 @@ fn overview(state: St) -> Result<db::Overview, String> {
 /// `mode` : "plain" (texte brut), "rich" (texte enrichi) ou "default" (réglage de l'utilisateur).
 #[tauri::command]
 fn paste_item(app: AppHandle, state: St, id: String, mode: String) -> Result<(), String> {
-    let (keep_open, default_plain, sounds) = {
+    let (keep_open, default_plain, sounds, notify) = {
         let s = state.settings.lock().unwrap();
-        (s.keep_open_after_paste, s.default_paste == "plain", s.sound_paste)
+        (s.keep_open_after_paste, s.default_paste == "plain", s.sound_paste, s.notify_paste)
     };
     let plain = match mode.as_str() {
         "plain" => true,
@@ -98,6 +99,10 @@ fn paste_item(app: AppHandle, state: St, id: String, mode: String) -> Result<(),
         clip::send_ctrl_v();
         if sounds {
             sound::play_paste();
+        }
+        if notify {
+            std::thread::sleep(std::time::Duration::from_millis(40));
+            toast::show(toast::Kind::Paste, String::new());
         }
     });
     let _ = app.emit("clipboard-changed", ());
@@ -453,12 +458,19 @@ fn set_settings(app: AppHandle, state: St, settings: Settings) -> Result<(), Str
     }
 
     new.save(&state.dir.join("settings.json")).map_err(err)?;
-    sound::watch_pastes(new.sound_paste);
+    apply_feedback(&app, &new);
     *state.settings.lock().unwrap() = new;
     apply_tray_language(&app);
     apply_taskbar(&app);
     let _ = app.emit("settings-changed", ());
     Ok(())
+}
+
+/// Met en route ce qu'exigent les options de son et de notification
+/// (crochet clavier pour les collages et les coupes, fenêtre de notification).
+fn apply_feedback(app: &AppHandle, s: &Settings) {
+    sound::watch_keys(s.sound_paste, s.notify_paste, s.notify_copy);
+    toast::prepare(app, s.notify_copy || s.notify_paste);
 }
 
 /// Applique à chaud des réglages venus d'un autre PC par la synchronisation (déjà enregistrés).
@@ -486,7 +498,8 @@ pub(crate) fn apply_synced_settings(app: &AppHandle, old: &Settings) {
             let _ = s.save(&state.dir.join("settings.json"));
         }
     }
-    sound::watch_pastes(state.settings.lock().unwrap().sound_paste);
+    let current = state.settings.lock().unwrap().clone();
+    apply_feedback(app, &current);
     apply_tray_language(app);
     apply_taskbar(app);
     let _ = app.emit("settings-changed", ());
@@ -581,7 +594,7 @@ fn set_window_mode(app: AppHandle, state: St, popup: bool) {
 
 /// Position écran du point d'insertion du texte de la fenêtre active : (x, haut, bas).
 /// Beaucoup d'applications (navigateurs, éditeurs maison) ne le signalent pas : on renvoie alors None.
-fn text_caret() -> Option<(i32, i32, i32)> {
+pub(crate) fn text_caret() -> Option<(i32, i32, i32)> {
     use windows::Win32::Foundation::POINT;
     use windows::Win32::Graphics::Gdi::ClientToScreen;
     use windows::Win32::UI::WindowsAndMessaging::{
@@ -767,7 +780,8 @@ pub fn run() {
             std::fs::create_dir_all(dir.join("images"))?;
             let conn = db::open(&dir.join("winpaste.db"))?;
             let settings = Settings::load(&dir.join("settings.json")).sanitize();
-            sound::watch_pastes(settings.sound_paste);
+            toast::init(app.handle());
+            apply_feedback(app.handle(), &settings);
             let shortcut_str = settings.shortcut.clone();
             // Une mise à jour (désinstallation de l'ancienne version) peut effacer l'entrée de
             // démarrage de Windows : on la recrée si l'option est cochée.

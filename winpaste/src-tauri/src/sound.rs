@@ -1,7 +1,7 @@
 //! Petits bruits joués à la copie et au collage (option désactivée par défaut).
 //! Les sons sont synthétisés au premier usage : aucun fichier à embarquer.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Once, OnceLock};
 use windows::core::PCWSTR;
 use windows::Win32::Media::Audio::{PlaySoundW, SND_ASYNC, SND_MEMORY, SND_NODEFAULT};
@@ -91,14 +91,34 @@ pub fn play_paste() {
     play(paste_wav());
 }
 
-/// Vrai quand le son de collage est activé : le crochet clavier ne fait rien sinon.
-static PASTE_WATCH: AtomicBool = AtomicBool::new(false);
+/// Ce que surveille le crochet clavier : le son et la notification des collages, et les
+/// raccourcis « couper » (pour que la notification dise « Coupé » au lieu de « Copié »).
+/// Si rien n'est activé, le crochet ne fait rien.
+static PASTE_SOUND: AtomicBool = AtomicBool::new(false);
+static PASTE_NOTIFY: AtomicBool = AtomicBool::new(false);
+static CUT_WATCH: AtomicBool = AtomicBool::new(false);
+/// Instant (ms) du dernier Ctrl+X ou Maj+Suppr.
+static LAST_CUT_MS: AtomicU64 = AtomicU64::new(0);
 
-/// Active ou coupe le son joué à chaque collage fait au clavier, dans n'importe quelle application.
-/// Le crochet clavier n'est installé qu'à la première activation.
-pub fn watch_pastes(on: bool) {
-    PASTE_WATCH.store(on, Ordering::Relaxed);
-    if on {
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
+/// Vrai si l'élément qui vient d'arriver dans le presse-papier suit de près un raccourci « couper ».
+pub fn recent_cut() -> bool {
+    now_ms().saturating_sub(LAST_CUT_MS.load(Ordering::Relaxed)) < 1500
+}
+
+/// Règle ce que surveille le crochet clavier, dans n'importe quelle application.
+/// Il n'est installé qu'à la première activation.
+pub fn watch_keys(paste_sound: bool, paste_notify: bool, cut: bool) {
+    PASTE_SOUND.store(paste_sound, Ordering::Relaxed);
+    PASTE_NOTIFY.store(paste_notify, Ordering::Relaxed);
+    CUT_WATCH.store(cut, Ordering::Relaxed);
+    if paste_sound || paste_notify || cut {
         static START: Once = Once::new();
         START.call_once(|| {
             std::thread::spawn(keyboard_hook_loop);
@@ -106,11 +126,14 @@ pub fn watch_pastes(on: bool) {
     }
 }
 
-/// Repère Ctrl+V, Ctrl+Maj+V (collage sans mise en forme) et Maj+Inser. Les touches envoyées par un programme (dont le collage de WinPaste,
-/// qui joue déjà son propre son) sont ignorées, comme les répétitions quand la touche reste enfoncée.
+/// Repère les collages (Ctrl+V, Ctrl+Maj+V, Maj+Inser) et les coupes (Ctrl+X, Maj+Suppr).
+/// Les touches envoyées par un programme (dont le collage de WinPaste, qui joue déjà son propre son
+/// et affiche sa propre notification) sont ignorées, comme les répétitions quand la touche reste enfoncée.
 fn keyboard_hook_loop() {
     use windows::Win32::Foundation::{LPARAM, LRESULT, WPARAM};
-    use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_CONTROL, VK_INSERT, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT};
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        GetAsyncKeyState, VK_CONTROL, VK_DELETE, VK_INSERT, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
+    };
     use windows::Win32::UI::WindowsAndMessaging::{
         CallNextHookEx, GetMessageW, SetWindowsHookExW, KBDLLHOOKSTRUCT, LLKHF_INJECTED, MSG, WH_KEYBOARD_LL,
         WM_KEYDOWN, WM_KEYUP, WM_SYSKEYDOWN, WM_SYSKEYUP,
@@ -119,12 +142,16 @@ fn keyboard_hook_loop() {
     static HELD: AtomicBool = AtomicBool::new(false);
 
     unsafe extern "system" fn proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
-        if code >= 0 && PASTE_WATCH.load(Ordering::Relaxed) {
+        let paste_on = PASTE_SOUND.load(Ordering::Relaxed) || PASTE_NOTIFY.load(Ordering::Relaxed);
+        let cut_on = CUT_WATCH.load(Ordering::Relaxed);
+        if code >= 0 && (paste_on || cut_on) {
             let k = unsafe { &*(lparam.0 as *const KBDLLHOOKSTRUCT) };
             let msg = wparam.0 as u32;
             let is_v = k.vkCode == 0x56;
             let is_ins = k.vkCode == VK_INSERT.0 as u32;
-            if is_v || is_ins {
+            let is_x = k.vkCode == 0x58;
+            let is_del = k.vkCode == VK_DELETE.0 as u32;
+            if is_v || is_ins || is_x || is_del {
                 if msg == WM_KEYUP || msg == WM_SYSKEYUP {
                     HELD.store(false, Ordering::Relaxed);
                 } else if (msg == WM_KEYDOWN || msg == WM_SYSKEYDOWN)
@@ -136,8 +163,18 @@ fn keyboard_hook_loop() {
                     let shift = down(VK_SHIFT.0);
                     let other = down(VK_MENU.0) || down(VK_LWIN.0) || down(VK_RWIN.0);
                     let paste = !other && ((is_v && ctrl) || (is_ins && shift && !ctrl));
-                    if paste {
-                        play_paste();
+                    let cut = !other && ((is_x && ctrl) || (is_del && shift && !ctrl));
+                    if paste && paste_on {
+                        if PASTE_SOUND.load(Ordering::Relaxed) {
+                            play_paste();
+                        }
+                        if PASTE_NOTIFY.load(Ordering::Relaxed) {
+                            // Hors du crochet, qui doit rendre la main tout de suite.
+                            std::thread::spawn(|| crate::toast::show(crate::toast::Kind::Paste, String::new()));
+                        }
+                    }
+                    if cut && cut_on {
+                        LAST_CUT_MS.store(now_ms(), Ordering::Relaxed);
                     }
                 }
             }

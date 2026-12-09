@@ -35,3 +35,18 @@ pub fn tray(lang: &str) -> TrayText {
         TrayText { show: "Open WinPaste", pause: "Pause capture", quit: "Quit", update_tip: "WinPaste — update available" }
     }
 }
+
+pub struct ToastText {
+    pub copied: &'static str,
+    pub cut: &'static str,
+    pub pasted: &'static str,
+    pub image: &'static str,
+}
+
+pub fn toast(lang: &str) -> ToastText {
+    if lang == "fr" {
+        ToastText { copied: "Copié", cut: "Coupé", pasted: "Collé", image: "Image" }
+    } else {
+        ToastText { copied: "Copied", cut: "Cut", pasted: "Pasted", image: "Image" }
+    }
+}

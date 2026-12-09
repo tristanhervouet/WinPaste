@@ -23,6 +23,8 @@ export type Prefs = {
   auto_clean_months: number;
   sound_copy: boolean;
   sound_paste: boolean;
+  notify_copy: boolean;
+  notify_paste: boolean;
 };
 
 export const DEFAULT_PREFS: Prefs = {
@@ -41,12 +43,14 @@ export const DEFAULT_PREFS: Prefs = {
   auto_clean_months: 6,
   sound_copy: false,
   sound_paste: false,
+  notify_copy: false,
+  notify_paste: false,
 };
 
 const EDITABLE: (keyof Prefs)[] = [
   "layout", "shortcut", "autostart", "max_items", "strip_size", "appearance",
   "keep_open_after_paste", "default_paste", "language",
-  "show_capture_toggle", "image_preview", "capture_protected", "auto_clean_months", "sound_copy", "sound_paste",
+  "show_capture_toggle", "image_preview", "capture_protected", "auto_clean_months", "sound_copy", "sound_paste", "notify_copy", "notify_paste",
 ];
 
 type SyncStatus = {
@@ -411,6 +415,26 @@ export default function Settings({ prefs, t, onClose, onSaved, onDirty }: Props)
             />
           </label>
           <p className="hint">{t("sound_paste_hint")}</p>
+          <label className="field">
+            <span>{t("notify_copy")}</span>
+            <input
+              type="checkbox"
+              className="switch"
+              checked={draft.notify_copy}
+              onChange={(e) => set("notify_copy", e.target.checked)}
+            />
+          </label>
+          <p className="hint">{t("notify_copy_hint")}</p>
+          <label className="field">
+            <span>{t("notify_paste")}</span>
+            <input
+              type="checkbox"
+              className="switch"
+              checked={draft.notify_paste}
+              onChange={(e) => set("notify_paste", e.target.checked)}
+            />
+          </label>
+          <p className="hint">{t("notify_paste_hint")}</p>
           <label className="field">
             <span>{t("autostart")}</span>
             <input

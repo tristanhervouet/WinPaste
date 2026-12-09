@@ -122,7 +122,11 @@ fn capture(app: &AppHandle, state: &AppState) {
             &conn,
             NewItem { kind: "files", text: &text, preview: &preview, meta: &meta, hash: &hash, source: &source, html: "" },
         );
-        finish(app, state, &conn);
+        let detail = match names.len() {
+            1 => names[0].clone(),
+            n => format!("{} +{}", names[0], n - 1),
+        };
+        finish(app, state, &conn, &crate::toast::snippet(&detail));
         return;
     }
 
@@ -152,7 +156,7 @@ fn capture(app: &AppHandle, state: &AppState) {
             &conn,
             NewItem { kind, text: &text, preview: &preview, meta: &meta, hash: &hash, source: &source, html: &html },
         );
-        finish(app, state, &conn);
+        finish(app, state, &conn, &crate::toast::snippet(&text));
         return;
     }
 
@@ -176,17 +180,23 @@ fn capture(app: &AppHandle, state: &AppState) {
             &conn,
             NewItem { kind: "image", text: "", preview: &preview, meta: &meta, hash: &hash, source: &source, html: "" },
         );
-        finish(app, state, &conn);
+        let lang = crate::i18n::resolve(&state.settings.lock().unwrap().language);
+        finish(app, state, &conn, &format!("{} {meta}", crate::i18n::toast(lang).image));
     }
 }
 
-fn finish(app: &AppHandle, state: &AppState, conn: &rusqlite::Connection) {
-    let (keep, syncing, sounds) = {
+fn finish(app: &AppHandle, state: &AppState, conn: &rusqlite::Connection, detail: &str) {
+    let (keep, syncing, sounds, notify) = {
         let s = state.settings.lock().unwrap();
-        (s.max_items, s.sync_enabled, s.sound_copy)
+        (s.max_items, s.sync_enabled, s.sound_copy, s.notify_copy)
     };
     if sounds {
         crate::sound::play_copy();
+    }
+    if notify {
+        let detail = detail.to_string();
+        let kind = if crate::sound::recent_cut() { crate::toast::Kind::Cut } else { crate::toast::Kind::Copy };
+        std::thread::spawn(move || crate::toast::show(kind, detail));
     }
     if !syncing {
         let _ = db::purge_deleted(conn);
