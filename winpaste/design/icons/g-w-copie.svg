@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 120 120">
+  <defs>
+    <linearGradient id="bg" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="120" y2="120">
+      <stop offset="0" stop-color="#0E9F6E"/>
+      <stop offset="1" stop-color="#064E3B"/>
+    </linearGradient>
+  </defs>
+  <rect width="120" height="120" rx="28" fill="url(#bg)"/>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <polyline points="20,30 35,74 53,42 71,74 86,30" stroke="#fff" stroke-width="13"/>
+    <polyline points="20,30 35,74 53,42 71,74 86,30" stroke="url(#bg)" stroke-width="5"/>
+    <polyline points="34,46 49,90 67,58 85,90 100,46" stroke="url(#bg)" stroke-width="20"/>
+    <polyline points="34,46 49,90 67,58 85,90 100,46" stroke="#fff" stroke-width="12"/>
+  </g>
+</svg>
