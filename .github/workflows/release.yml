@@ -40,7 +40,7 @@ jobs:
           projectPath: winpaste
           tagName: ${{ github.ref_name }}
           releaseName: WinPaste ${{ github.ref_name }}
-          releaseBody: Installez WinPaste-setup.exe, ou laissez la mise à jour intégrée (Réglages > Mises à jour) le faire.
+          releaseBody: Install WinPaste-setup.exe, or let the built-in updater do it (Settings > Updates).
           releaseDraft: false
           prerelease: false
 
