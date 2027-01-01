@@ -967,7 +967,7 @@ export default function App() {
   return (
     <div className={`shell layout-${layout}`} onKeyDown={onKey}>
       <div className="glass window">
-        {layout === "popup" && (
+        {layout === "popup" && !settingsOpen && (
           <div className="dragbar" data-tauri-drag-region title="">
             <span />
           </div>

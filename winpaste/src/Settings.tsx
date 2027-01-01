@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { open } from "@tauri-apps/plugin-dialog";
 import { getVersion } from "@tauri-apps/api/app";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import { LANGUAGES, errorText, type TFn } from "./i18n";
 import { checkForUpdate, pendingUpdate } from "./updater";
+import appIcon from "../src-tauri/icons/64x64.png";
 
 export type Layout = "popup" | "compact" | "bottom" | "top" | "left" | "right";
 export type Prefs = {
@@ -62,6 +64,88 @@ type SyncStatus = {
   busy: boolean;
 };
 type DirSuggestion = { label: string; path: string };
+
+/** Rubriques du menu : titre, icône (tracé SVG 24×24) et synonymes pour la recherche. */
+const SECTIONS = {
+  display: {
+    title: "s_display",
+    icon: "M3 4h18v12H3zM8 20h8M12 16v4",
+    words: "apparence interface display",
+  },
+  general: {
+    title: "s_general",
+    icon: "M3 7h9M18 7h3M15 10a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM3 17h3M12 17h9M9 20a3 3 0 1 0 0-6 3 3 0 0 0 0 6z",
+    words: "",
+  },
+  alerts: {
+    title: "s_alerts",
+    icon: "M6 9a6 6 0 0 1 12 0c0 6 2.5 7 2.5 7h-17S6 15 6 9zM10 20a2.2 2.2 0 0 0 4 0",
+    words: "bruit audio alerte",
+  },
+  history: {
+    title: "history",
+    icon: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3.5 2",
+    words: "stockage nettoyage storage",
+  },
+  sync: {
+    title: "s_sync",
+    icon: "M21 12a9 9 0 0 1-15 6.7L3 16M3 12a9 9 0 0 1 15-6.7L21 8M21 3v5h-5M3 21v-5h5",
+    words: "cloud onedrive google drive dropbox partage share",
+  },
+  update: {
+    title: "update_title",
+    icon: "M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3",
+    words: "upgrade nouvelle version",
+  },
+} as const;
+type SectionId = keyof typeof SECTIONS;
+const SECTION_IDS = Object.keys(SECTIONS) as SectionId[];
+type BoolPref = { [K in keyof Prefs]: Prefs[K] extends boolean ? K : never }[keyof Prefs];
+
+const CROSS = "M18 6L6 18M6 6l12 12";
+function Icon({ d, size = 16 }: { d: string; size?: number }) {
+  return (
+    <svg className="set-ico" width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
+      <path d={d} />
+    </svg>
+  );
+}
+
+/** Sans accents ni majuscules, pour comparer. */
+const plain = (x: string) => x.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
+/** Mots cherchés, et mots de la rubrique où se trouve la ligne. */
+const Filter = createContext<{ words: string[]; section: string }>({ words: [], section: "" });
+
+type RowProps = {
+  title: string;
+  hint?: string;
+  /** Synonymes et choix proposés, pour la recherche. */
+  words?: string;
+  /** Contenu sous le titre, sur toute la largeur. */
+  col?: boolean;
+  /** Toute la ligne active le contrôle. */
+  label?: boolean;
+  children?: React.ReactNode;
+};
+/** Une ligne de réglage, masquée si elle ne contient pas tous les mots cherchés. */
+function Row({ title, hint, words = "", col, label, children }: RowProps) {
+  const f = useContext(Filter);
+  if (f.words.length) {
+    const hay = plain([title, hint, words, f.section].join(" "));
+    if (!f.words.every((w) => hay.includes(w))) return null;
+  }
+  const Tag = label ? "label" : "div";
+  return (
+    <Tag className={`set-row ${col ? "col" : ""}`}>
+      <span className="set-label">
+        <b>{title}</b>
+        {hint && <small>{hint}</small>}
+      </span>
+      {col ? children : <span className="set-ctl">{children}</span>}
+    </Tag>
+  );
+}
 
 function Thumb({ kind }: { kind: Layout }) {
   return (
@@ -138,6 +222,33 @@ export default function Settings({ prefs, t, onClose, onSaved, onDirty }: Props)
   const [pass, setPass] = useState("");
   const [syncBusy, setSyncBusy] = useState(false);
   const [syncError, setSyncError] = useState("");
+
+  // Une seule rubrique à la fois, sauf pendant une recherche : toutes celles qui ont un résultat s'affichent.
+  // Les rubriques restent montées, donc rien de ce qui est saisi ne se perd en changeant de rubrique.
+  const [section, setSection] = useState<SectionId>("display");
+  const [query, setQuery] = useState("");
+  const words = plain(query).split(/\s+/).filter(Boolean);
+  const [found, setFound] = useState<SectionId[]>(SECTION_IDS);
+  const search = useRef<HTMLInputElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const refs = useRef<Partial<Record<SectionId, HTMLElement | null>>>({});
+  useLayoutEffect(() => {
+    const next = SECTION_IDS.filter((id) => refs.current[id]?.querySelector(".set-row"));
+    setFound((p) => (p.join() === next.join() ? p : next));
+  });
+  useEffect(() => {
+    panel.current?.scrollTo({ top: 0 });
+  }, [query, section]);
+  useEffect(() => {
+    const onFind = (e: KeyboardEvent) => {
+      if (!e.ctrlKey || e.altKey || e.shiftKey || e.key.toLowerCase() !== "f") return;
+      e.preventDefault();
+      search.current?.focus();
+      search.current?.select();
+    };
+    window.addEventListener("keydown", onFind);
+    return () => window.removeEventListener("keydown", onFind);
+  }, []);
 
   const dirty = useMemo(() => EDITABLE.some((k) => draft[k] !== prefs[k]), [draft, prefs]);
   const strip = ["bottom", "top", "left", "right"].includes(draft.layout);
@@ -295,209 +406,211 @@ export default function Settings({ prefs, t, onClose, onSaved, onDirty }: Props)
     </div>
   );
 
+  // Choisir une rubrique dans le menu quitte la recherche et n'affiche plus qu'elle.
+  const go = (id: SectionId) => {
+    setCapturing(false);
+    setQuery("");
+    setSection(id);
+  };
+
+  const group = (id: SectionId, children: React.ReactNode) => (
+    <section ref={(el) => { refs.current[id] = el; }} hidden={words.length ? !found.includes(id) : section !== id}>
+      <h3>{t(SECTIONS[id].title)}</h3>
+      <div className="set-card">
+        <Filter.Provider value={{ words, section: `${t(SECTIONS[id].title)} ${SECTIONS[id].words}` }}>{children}</Filter.Provider>
+      </div>
+    </section>
+  );
+
+  const toggle = (k: BoolPref, title: string, hint?: string, words?: string) => (
+    <Row title={title} hint={hint} words={words} label>
+      <input
+        type="checkbox"
+        className="switch"
+        aria-label={title}
+        checked={draft[k]}
+        onChange={(e) => set(k, e.target.checked)}
+      />
+    </Row>
+  );
+
   return (
     <div className="settings">
-      <header className="settings-head">
-        <h2>{t("settings")}</h2>
-        <button className="btn ghost" onClick={requestClose}>{t("s_close")}</button>
+      <header className="titlebar">
+        <div className="brand">
+          <img src={appIcon} alt="" />
+          WinPaste
+          <span>{t("settings")}</span>
+        </div>
+        <div className="drag" data-tauri-drag-region />
+        <div className="winbtns">
+          <button title={t("minimize")} aria-label={t("minimize")} onClick={() => invoke("minimize_window")}>
+            <Icon d="M5 12h14" />
+          </button>
+          <button title={t("maximize")} aria-label={t("maximize")} onClick={() => getCurrentWindow().toggleMaximize()}>
+            <Icon d="M5 5h14v14H5z" size={14} />
+          </button>
+          <button className="close" title={t("s_close")} aria-label={t("s_close")} onClick={requestClose}>
+            <Icon d={CROSS} />
+          </button>
+        </div>
       </header>
 
-      <div className="settings-body">
-        <section>
-          <h3>{t("s_display")}</h3>
-          <div className="layouts" role="radiogroup" aria-label={t("s_display")}>
-            {layouts.map((l) => (
-              <button
-                key={l.id}
-                role="radio"
-                aria-checked={draft.layout === l.id}
-                className={`layout-card ${draft.layout === l.id ? "on" : ""}`}
-                onClick={() => set("layout", l.id)}
-              >
-                <Thumb kind={l.id} />
-                <strong>{l.label}</strong>
-                <span>{l.hint}</span>
-              </button>
-            ))}
-          </div>
-          {strip && (
-            <label className="field">
-              <span>{draft.layout === "left" || draft.layout === "right" ? t("bar_width") : t("bar_height")}</span>
-              <input
-                type="range"
-                min={240}
-                max={600}
-                step={10}
-                value={draft.strip_size}
-                onChange={(e) => set("strip_size", Number(e.target.value))}
-              />
-              <em>{draft.strip_size} px</em>
-            </label>
-          )}
-          <div className="field">
-            <span>{t("theme")}</span>
-            {segment(draft.appearance, [["auto", t("th_auto")], ["light", t("th_light")], ["dark", t("th_dark")]], (v) =>
-              set("appearance", v),
-            )}
-          </div>
-          <div className="field">
-            <span>{t("language")}</span>
-            {segment(
-              draft.language,
-              [["auto", t("lang_auto")], ...Object.entries(LANGUAGES).map(([id, l]) => [id, l.label] as [string, string])],
-              (v) => set("language", v),
-            )}
-          </div>
-        </section>
-
-        <section>
-          <h3>{t("s_general")}</h3>
-          <div className="field">
-            <span>{t("shortcut")}</span>
-            <button className={`shortcut ${capturing ? "cap" : ""}`} onClick={() => setCapturing(true)}>
-              {capturing ? t("shortcut_capture") : draft.shortcut.replace(/\+/g, " + ")}
-            </button>
-          </div>
-          <div className="field">
-            <span>{t("default_paste")}</span>
-            {segment(draft.default_paste, [["rich", t("tab_rich")], ["plain", t("tab_plain")]], (v) =>
-              set("default_paste", v),
-            )}
-          </div>
-          <p className="hint">{t("dp_hint")}</p>
-          <label className="field">
-            <span>{t("keep_open")}</span>
+      <div className="settings-main">
+        <nav className="set-nav" aria-label={t("settings")}>
+          <div className="set-filter">
+            <Icon d="M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4" size={15} />
             <input
-              type="checkbox"
-              className="switch"
-              checked={draft.keep_open_after_paste}
-              onChange={(e) => set("keep_open_after_paste", e.target.checked)}
-            />
-          </label>
-          <p className="hint">{t("keep_open_hint")}</p>
-          <label className="field">
-            <span>{t("show_capture")}</span>
-            <input
-              type="checkbox"
-              className="switch"
-              checked={draft.show_capture_toggle}
-              onChange={(e) => set("show_capture_toggle", e.target.checked)}
-            />
-          </label>
-          <p className="hint">{t("show_capture_hint")}</p>
-          <label className="field">
-            <span>{t("image_preview")}</span>
-            <input
-              type="checkbox"
-              className="switch"
-              checked={draft.image_preview}
-              onChange={(e) => set("image_preview", e.target.checked)}
-            />
-          </label>
-          <p className="hint">{t("image_preview_hint")}</p>
-          <label className="field">
-            <span>{t("sound_copy")}</span>
-            <input
-              type="checkbox"
-              className="switch"
-              checked={draft.sound_copy}
-              onChange={(e) => set("sound_copy", e.target.checked)}
-            />
-          </label>
-          <p className="hint">{t("sound_copy_hint")}</p>
-          <label className="field">
-            <span>{t("sound_paste")}</span>
-            <input
-              type="checkbox"
-              className="switch"
-              checked={draft.sound_paste}
-              onChange={(e) => set("sound_paste", e.target.checked)}
-            />
-          </label>
-          <p className="hint">{t("sound_paste_hint")}</p>
-          <label className="field">
-            <span>{t("notify_copy")}</span>
-            <input
-              type="checkbox"
-              className="switch"
-              checked={draft.notify_copy}
-              onChange={(e) => set("notify_copy", e.target.checked)}
-            />
-          </label>
-          <p className="hint">{t("notify_copy_hint")}</p>
-          <label className="field">
-            <span>{t("notify_paste")}</span>
-            <input
-              type="checkbox"
-              className="switch"
-              checked={draft.notify_paste}
-              onChange={(e) => set("notify_paste", e.target.checked)}
-            />
-          </label>
-          <p className="hint">{t("notify_paste_hint")}</p>
-          <label className="field">
-            <span>{t("autostart")}</span>
-            <input
-              type="checkbox"
-              className="switch"
-              checked={draft.autostart}
-              onChange={(e) => set("autostart", e.target.checked)}
-            />
-          </label>
-          <label className="field">
-            <span>{t("max_items")}</span>
-            <input
-              type="number"
-              min={50}
-              max={10000}
-              step={50}
-              value={draft.max_items}
-              onChange={(e) => set("max_items", Number(e.target.value))}
-            />
-          </label>
-          <label className="field">
-            <span>{t("auto_clean")}</span>
-            <select
-              value={draft.auto_clean_months}
-              onChange={(e) => set("auto_clean_months", Number(e.target.value))}
-            >
-              {[0, 1, 3, 6, 12, 24].map((m) => (
-                <option key={m} value={m}>
-                  {m === 0 ? t("auto_clean_never") : t("auto_clean_months", { n: m })}
-                </option>
-              ))}
-            </select>
-          </label>
-          <p className="hint">{t("auto_clean_hint")}</p>
-          <label className="field">
-            <span>{t("capture_protected")}</span>
-            <input
-              type="checkbox"
-              className="switch"
-              checked={draft.capture_protected}
-              onChange={(e) => set("capture_protected", e.target.checked)}
-            />
-          </label>
-          <p className="hint">{t("capture_protected_hint")}</p>
-          <div className="field">
-            <span>{t("history_label")}</span>
-            <button
-              className="btn ghost danger"
-              onClick={async () => {
-                await invoke("clear_history");
-                setCleared(true);
+              ref={search}
+              value={query}
+              placeholder={t("set_filter")}
+              aria-label={t("set_filter")}
+              title="Ctrl+F"
+              spellCheck={false}
+              onFocus={() => setCapturing(false)}
+              onChange={(e) => setQuery(e.target.value)}
+              onKeyDown={(e) => {
+                // Échap vide d'abord la recherche ; une seconde fois, il ferme les réglages.
+                if (e.key !== "Escape" || !query) return;
+                e.stopPropagation();
+                setQuery("");
               }}
-            >
-              {cleared ? t("history_cleared") : t("clear_history")}
-            </button>
+            />
+            {query && (
+              <button
+                title={t("set_filter_clear")}
+                aria-label={t("set_filter_clear")}
+                onClick={() => {
+                  setQuery("");
+                  search.current?.focus();
+                }}
+              >
+                <Icon d={CROSS} size={14} />
+              </button>
+            )}
           </div>
-          <p className="hint">{t("keep_hint")}</p>
-        </section>
+          {SECTION_IDS.filter((id) => found.includes(id)).map((id) => {
+            const on = !words.length && section === id;
+            return (
+              <button key={id} className={`set-link ${on ? "on" : ""}`} aria-current={on} onClick={() => go(id)}>
+                <Icon d={SECTIONS[id].icon} />
+                <span>{t(SECTIONS[id].title)}</span>
+              </button>
+            );
+          })}
+        </nav>
 
-        <section>
-          <h3>{t("sync_title")}</h3>
-          {sync?.enabled ? (
-            <>
+        <div className="settings-body" ref={panel}>
+          {found.length === 0 && <p className="hint" role="status">{t("set_filter_none", { q: query.trim() })}</p>}
+
+          {group("display", <>
+            <Row title={t("s_layout")} words={layouts.map((l) => `${l.label} ${l.hint}`).join(" ")} col>
+              <div className="layouts" role="radiogroup" aria-label={t("s_layout")}>
+                {layouts.map((l) => (
+                  <button
+                    key={l.id}
+                    role="radio"
+                    aria-checked={draft.layout === l.id}
+                    className={`layout-card ${draft.layout === l.id ? "on" : ""}`}
+                    onClick={() => set("layout", l.id)}
+                  >
+                    <Thumb kind={l.id} />
+                    <strong>{l.label}</strong>
+                    <span>{l.hint}</span>
+                  </button>
+                ))}
+              </div>
+            </Row>
+            {strip && (
+              <Row title={draft.layout === "left" || draft.layout === "right" ? t("bar_width") : t("bar_height")} label>
+                <input
+                  type="range"
+                  min={240}
+                  max={600}
+                  step={10}
+                  value={draft.strip_size}
+                  onChange={(e) => set("strip_size", Number(e.target.value))}
+                />
+                <em>{draft.strip_size} px</em>
+              </Row>
+            )}
+            <Row title={t("theme")} words={[t("th_auto"), t("th_light"), t("th_dark")].join(" ")}>
+              {segment(draft.appearance, [["auto", t("th_auto")], ["light", t("th_light")], ["dark", t("th_dark")]], (v) =>
+                set("appearance", v),
+              )}
+            </Row>
+            {toggle("image_preview", t("image_preview"), t("image_preview_hint"))}
+            {toggle("show_capture_toggle", t("show_capture"), t("show_capture_hint"))}
+          </>)}
+
+          {group("general", <>
+            <Row title={t("shortcut")} words="touche clavier hotkey keyboard">
+              <button className={`shortcut ${capturing ? "cap" : ""}`} onClick={() => setCapturing(true)}>
+                {capturing ? t("shortcut_capture") : draft.shortcut.replace(/\+/g, " + ")}
+              </button>
+            </Row>
+            <Row title={t("default_paste")} hint={t("dp_hint")} words={`${t("tab_rich")} ${t("tab_plain")}`}>
+              {segment(draft.default_paste, [["rich", t("tab_rich")], ["plain", t("tab_plain")]], (v) =>
+                set("default_paste", v),
+              )}
+            </Row>
+            {toggle("keep_open_after_paste", t("keep_open"), t("keep_open_hint"))}
+            {toggle("autostart", t("autostart"), undefined, "demarrage startup boot")}
+            <Row title={t("language")} words={Object.values(LANGUAGES).map((l) => l.label).join(" ") + " language langue"}>
+              {segment(
+                draft.language,
+                [["auto", t("lang_auto")], ...Object.entries(LANGUAGES).map(([id, l]) => [id, l.label] as [string, string])],
+                (v) => set("language", v),
+              )}
+            </Row>
+          </>)}
+
+          {group("alerts", <>
+            {toggle("sound_copy", t("sound_copy"), t("sound_copy_hint"))}
+            {toggle("sound_paste", t("sound_paste"), t("sound_paste_hint"))}
+            {toggle("notify_copy", t("notify_copy"), t("notify_copy_hint"))}
+            {toggle("notify_paste", t("notify_paste"), t("notify_paste_hint"))}
+          </>)}
+
+          {group("history", <>
+            <Row title={t("max_items")} label>
+              <input
+                type="number"
+                min={50}
+                max={10000}
+                step={50}
+                value={draft.max_items}
+                onChange={(e) => set("max_items", Number(e.target.value))}
+              />
+            </Row>
+            <Row title={t("auto_clean")} hint={t("auto_clean_hint")} label>
+              <select
+                value={draft.auto_clean_months}
+                onChange={(e) => set("auto_clean_months", Number(e.target.value))}
+              >
+                {[0, 1, 3, 6, 12, 24].map((m) => (
+                  <option key={m} value={m}>
+                    {m === 0 ? t("auto_clean_never") : t("auto_clean_months", { n: m })}
+                  </option>
+                ))}
+              </select>
+            </Row>
+            {toggle("capture_protected", t("capture_protected"), t("capture_protected_hint"))}
+            <Row title={t("clear_history")} hint={t("keep_hint")} words="supprimer effacer delete erase">
+              <button
+                className="btn ghost danger"
+                onClick={async () => {
+                  await invoke("clear_history");
+                  setCleared(true);
+                }}
+              >
+                {cleared ? t("history_cleared") : t("clear_history")}
+              </button>
+            </Row>
+          </>)}
+
+          {group("sync", sync?.enabled ? (
+            <Row title={t("sync_title")} hint={t("sync_info_on")} words={`${t("sync_folder")} ${t("sync_now")} ${t("disable")}`} col>
               <div className="sync-card">
                 <div className="sync-line"><span>{t("sync_folder")}</span><code>{sync.dir}</code></div>
                 <div className="sync-line">
@@ -523,11 +636,9 @@ export default function Settings({ prefs, t, onClose, onSaved, onDirty }: Props)
                   {t("disable")}
                 </button>
               </div>
-              <p className="hint">{t("sync_info_on")}</p>
-            </>
+            </Row>
           ) : (
-            <>
-              <p className="hint">{t("sync_info_off")}</p>
+            <Row title={t("sync_title")} hint={t("sync_info_off")} words={`${t("dir_aria")} ${t("pass_aria")} ${t("enable_sync")}`} col>
               {dirs.length > 0 && (
                 <div className="chips wrap">
                   {dirs.map((d) => (
@@ -573,29 +684,29 @@ export default function Settings({ prefs, t, onClose, onSaved, onDirty }: Props)
                   {syncBusy ? t("enabling") : t("enable_sync")}
                 </button>
               </div>
-            </>
-          )}
-        </section>
+            </Row>
+          ))}
 
-        <section>
-          <h3>{t("update_title")}</h3>
-          <p className="hint">{t("update_version", { v: version })}</p>
-          {upd === "uptodate" && <p className="hint">{t("update_none")}</p>}
-          {upd === "available" && <p className="hint">{t("update_available", { v: updVersion })}</p>}
-          {upd === "installing" && <p className="hint">{t("update_installing")}</p>}
-          {upd === "error" && <p className="error-line">{t("update_error")} {updError}</p>}
-          <div className="row start">
-            {upd === "available" || upd === "installing" ? (
-              <button className="btn" onClick={installUpdate} disabled={upd === "installing"}>
-                {t("update_install")}
-              </button>
-            ) : (
-              <button className="btn ghost" onClick={checkUpdate} disabled={upd === "checking"}>
-                {upd === "checking" ? t("update_checking") : t("update_check")}
-              </button>
-            )}
-          </div>
-        </section>
+          {group("update", (
+            <Row title={t("update_version", { v: version })} words={t("update_check")} col>
+              {upd === "uptodate" && <p className="hint">{t("update_none")}</p>}
+              {upd === "available" && <p className="hint">{t("update_available", { v: updVersion })}</p>}
+              {upd === "installing" && <p className="hint">{t("update_installing")}</p>}
+              {upd === "error" && <p className="error-line">{t("update_error")} {updError}</p>}
+              <div className="row start">
+                {upd === "available" || upd === "installing" ? (
+                  <button className="btn" onClick={installUpdate} disabled={upd === "installing"}>
+                    {t("update_install")}
+                  </button>
+                ) : (
+                  <button className="btn ghost" onClick={checkUpdate} disabled={upd === "checking"}>
+                    {upd === "checking" ? t("update_checking") : t("update_check")}
+                  </button>
+                )}
+              </div>
+            </Row>
+          ))}
+        </div>
       </div>
 
       <footer className="settings-foot">

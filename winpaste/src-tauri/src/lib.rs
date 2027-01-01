@@ -390,6 +390,14 @@ fn hide_window(app: AppHandle) {
     clip::hide_main(&app);
 }
 
+impl AppState {
+    /// Vrai si la fenêtre ne doit pas se cacher toute seule à cause des réglages : écran affiché
+    /// (le choix du dossier de synchronisation fait perdre le focus) ou modifications non enregistrées.
+    fn settings_hold(&self) -> bool {
+        self.settings_open.load(Ordering::Relaxed) || self.hold_open.load(Ordering::Relaxed)
+    }
+}
+
 #[derive(serde::Serialize)]
 struct SettingsView {
     settings: Settings,
@@ -576,10 +584,12 @@ fn minimize_window(app: AppHandle) {
 /// Si la fenêtre reste affichée après un collage, elle se comporte comme une fenêtre normale :
 /// présente dans la barre des tâches (pour la réduire et la rouvrir) et pouvant passer derrière
 /// les autres. Sinon elle reste au premier plan, hors de la barre des tâches.
+/// Les réglages y sont toujours présents : leur barre de titre a un bouton « Réduire ».
 fn apply_taskbar(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
-        let keep = app.state::<Arc<AppState>>().settings.lock().unwrap().keep_open_after_paste;
-        let _ = w.set_skip_taskbar(!keep);
+        let state = app.state::<Arc<AppState>>();
+        let keep = state.settings.lock().unwrap().keep_open_after_paste;
+        let _ = w.set_skip_taskbar(!keep && !state.settings_open.load(Ordering::Relaxed));
         let _ = w.set_always_on_top(!keep);
     }
 }
@@ -589,6 +599,7 @@ fn apply_taskbar(app: &AppHandle) {
 #[tauri::command]
 fn set_window_mode(app: AppHandle, state: St, popup: bool) {
     state.settings_open.store(popup, Ordering::Relaxed);
+    apply_taskbar(&app);
     apply_geometry(&app);
 }
 
@@ -627,6 +638,10 @@ pub(crate) fn text_caret() -> Option<(i32, i32, i32)> {
 
 fn apply_geometry(app: &AppHandle) {
     let Some(w) = app.get_webview_window("main") else { return };
+    // Une fenêtre agrandie ne prend pas la taille demandée : on la restaure d'abord.
+    if w.is_maximized().unwrap_or(false) {
+        let _ = w.unmaximize();
+    }
     let state = app.state::<Arc<AppState>>();
     let s = state.settings.lock().unwrap().clone();
     let force_popup = state.settings_open.load(Ordering::Relaxed);
@@ -710,7 +725,7 @@ fn remember_popup_rect(win: &tauri::WebviewWindow) {
     let state = win.app_handle().state::<Arc<AppState>>();
     let popup_like = state.settings_open.load(Ordering::Relaxed)
         || state.settings.lock().unwrap().layout == "popup";
-    if !popup_like || !win.is_visible().unwrap_or(false) || win.is_minimized().unwrap_or(false) {
+    if !popup_like || !win.is_visible().unwrap_or(false) || win.is_minimized().unwrap_or(false) || win.is_maximized().unwrap_or(false) {
         return;
     }
     let (Ok(p), Ok(s)) = (win.outer_position(), win.inner_size()) else { return };
@@ -723,6 +738,12 @@ fn remember_popup_rect(win: &tauri::WebviewWindow) {
 
 fn show_main(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
+        // Réglages déjà à l'écran : on y revient sans les fermer ni perdre la saisie en cours.
+        if app.state::<Arc<AppState>>().settings_hold() && w.is_visible().unwrap_or(false) {
+            let _ = w.unminimize();
+            let _ = w.set_focus();
+            return;
+        }
         apply_taskbar(app);
         let _ = w.unminimize();
         apply_geometry(app);
@@ -734,12 +755,10 @@ fn show_main(app: &AppHandle) {
 
 fn toggle_main(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
-        let hold = app.state::<Arc<AppState>>().hold_open.load(Ordering::Relaxed);
-        // Des réglages non enregistrés empêchent de fermer la fenêtre.
+        let hold = app.state::<Arc<AppState>>().settings_hold();
+        // Les réglages se ferment à la main, pas avec le raccourci.
         if !hold && w.is_visible().unwrap_or(false) && w.is_focused().unwrap_or(false) {
             let _ = w.hide();
-        } else if hold && w.is_visible().unwrap_or(false) {
-            let _ = w.set_focus();
         } else {
             show_main(app);
         }
@@ -864,9 +883,9 @@ pub fn run() {
                     WindowEvent::Focused(false) => {
                         let state = win.app_handle().state::<Arc<AppState>>();
                         // La fenêtre reste affichée : après l'installation (jusqu'au premier clic),
-                        // avec des réglages non enregistrés, ou si l'utilisateur l'a demandé.
+                        // tant que les réglages sont affichés, ou si l'utilisateur l'a demandé.
                         let keep = state.first_run.load(Ordering::Relaxed)
-                            || state.hold_open.load(Ordering::Relaxed)
+                            || state.settings_hold()
                             || state.settings.lock().unwrap().keep_open_after_paste;
                         if !keep {
                             let _ = win.hide();
