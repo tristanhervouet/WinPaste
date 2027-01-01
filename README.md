@@ -5,7 +5,7 @@ A clipboard manager for Windows: searchable history, folders, editing, and encry
 Built with [Tauri 2](https://tauri.app) (Rust + WebView2), React 19 and TypeScript. The interface is available in English and French and follows your Windows language.
 
 <p align="center">
-  <img src="docs/images/history.png" alt="WinPaste history with images, code, links, files and colored folders" width="860">
+  <img src="docs/images/hero.png" alt="WinPaste history window, compact dark window and copy notification" width="860">
 </p>
 
 <p align="center">
@@ -24,11 +24,19 @@ Built with [Tauri 2](https://tauri.app) (Rust + WebView2), React 19 and TypeScri
 - **Rich or plain paste**: paste with formatting, or as plain text. `Shift+Enter` uses the other format.
 - **Preview on hover**: rest the mouse on an item to see a larger image or a longer excerpt of the text.
 
+<p align="center">
+  <img src="docs/images/preview.png" alt="Hover previews of a copied image and a long text" width="860">
+</p>
+
 ### Organize
 
 - **Folders and subfolders** (one level) with colors; pin the items you reuse.
 - **Edit and create items**: double-click an item to view or edit it (plain or rich text), give it a title, or add an item by hand from inside a folder.
 - **Automatic cleanup** of old history (6 months by default; pinned items and items in folders are kept).
+
+<p align="center">
+  <img src="docs/images/organize.png" alt="Email templates folder and the rich text editor" width="860">
+</p>
 
 ### Make it yours
 
@@ -37,27 +45,24 @@ Built with [Tauri 2](https://tauri.app) (Rust + WebView2), React 19 and TypeScri
 - **Copy, cut and paste notifications** (optional): a small “Copied”, “Cut” or “Pasted” label next to the text cursor.
 - **Copy and paste sounds** (optional), with a separate switch for each.
 
+<p align="center">
+  <img src="docs/images/layouts.png" alt="Bottom bar and compact window layouts" width="860">
+</p>
+
+<p align="center">
+  <img src="docs/images/themes.png" alt="The same window in the light and dark themes" width="860">
+</p>
+
+<p align="center">
+  <img src="docs/images/feedback.png" alt="Copied, Cut and Pasted notifications with their settings" width="860">
+</p>
+
 ### Stay in sync and up to date
 
 - **Encrypted sync** between PCs through any cloud-synced folder (Google Drive, OneDrive, Dropbox desktop clients). Settings, folders and items follow you.
 - **Built-in updates** from GitHub Releases: an orange dot on the tray icon and a banner tell you when a new version is ready.
 
-## Screenshots
-
-| Preview on hover | Folders and subfolders |
-|---|---|
-| <img src="docs/images/preview.png" alt="Enlarged preview of a copied image" width="420"> | <img src="docs/images/folders.png" alt="Folder view with a subfolder" width="420"> |
-| **Dark theme** | **Copy notification** |
-| <img src="docs/images/dark.png" alt="WinPaste history in the dark theme" width="420"> | <img src="docs/images/notification.png" alt="Copied notification next to the selected text" width="420"> |
-| **Rich text editor with titles** | **Window layouts, theme and language** |
-| <img src="docs/images/editor.png" alt="Item editor with title, plain and rich text tabs" width="420"> | <img src="docs/images/settings.png" alt="Settings: window layouts, theme and language" width="420"> |
-
-<p align="center">
-  <img src="docs/images/bar.png" alt="WinPaste docked as a bar at the bottom of the screen" width="860"><br>
-  <b>Bottom bar layout</b>
-</p>
-
-The screenshots show the WinPaste interface with sample data.
+The images are montages of the WinPaste interface with sample data.
 
 ## Install
 
